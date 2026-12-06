@@ -51,8 +51,8 @@ docker compose up --build -d
 Open `http://<host>:8080`. To write straight into your media library, point the
 `/data` volume at it: `DATA_DIR=/path/to/media docker compose up -d`.
 
-The container uses host networking, so `lftp` uses the host's TCP stack; tune the host
-for long fat pipes (see `infra/05-productionize.sh` for the sysctl settings).
+See [Deployment](#deployment) for running it long-term, and why a small dedicated VM
+gets noticeably more speed out of a distant seedbox.
 
 ## Configuration
 
@@ -107,18 +107,90 @@ Resuming relies on lftp's `<file>.lftp-pget-status`. lftp preallocates the full 
 size up front, so fetcharr never judges a download complete by its size, and only
 continues one when that status file exists.
 
-## Deploying to a VM (example)
+## Deployment
 
-`infra/` holds the scripts used to run fetcharr on a Proxmox VE VM. They're examples:
-every setting is an environment variable with a neutral default.
+fetcharr is one Docker container, so it runs anywhere Docker does. Where you put that
+container decides how fast it can pull from a seedbox on the other side of the world.
+
+### As a Docker container
+
+The [Quick start](#quick-start) is the whole install. For long-term use:
+
+- **Use a Linux host.** The container uses host networking (`network_mode: host`) so
+  `lftp` gets the host's TCP stack directly, with no NAT or bridge in the way. Docker
+  Desktop on macOS or Windows runs containers inside its own hidden VM, so you can't
+  tune that stack and the speed gains below don't apply.
+- **Volumes:** `./config` holds settings, the SQLite database and cached covers;
+  `DATA_DIR` (mounted at `/data`) is where media lands. Point `DATA_DIR` at your library
+  so Plex/Jellyfin and Sonarr/Radarr see files as soon as they finish.
+- **Ownership:** set `app.write_uid` / `write_gid` in `config.yml` to the user your media
+  apps run as.
+- **Updating:** `git pull && docker compose up -d --build`. Downloads in progress pick up
+  where they stopped after the restart.
+- **Port 8080** has no login (see [Security](#security)).
+
+### Why a dedicated VM is worth it
+
+The container works on any Docker host, NAS or not. A small VM of its own (2 vCPU and
+2 GB RAM is plenty) is what makes it fast, for one reason: **TCP tuning is host-wide.**
+
+A seedbox in Europe seen from Australia or the US West Coast is often 250–350 ms away.
+On a link like that, a single TCP connection's speed is capped by how much data it may
+have in flight: roughly *buffer ÷ round-trip time*. With 4 MB per connection at 320 ms
+that is about 12 MB/s, however fast both ends are. fetcharr goes faster in two ways:
+
+1. **Many connections:** each file is split across `segments_per_file` HTTPS
+   connections, with `parallel_files` files at once (6 × 4 = 24 by default).
+2. **A tuned kernel:** `infra/05-productionize.sh` sets:
+
+   | Setting | Why |
+   |---|---|
+   | `tcp_congestion_control=bbr`, `default_qdisc=fq` | BBR estimates the path's real bandwidth instead of halving speed at every lost packet, which is what makes default CUBIC crawl on long, slightly lossy routes. `fq` paces packets the way BBR expects. |
+   | `rmem_max` / `wmem_max` / `tcp_rmem` / `tcp_wmem` up to 16 MB | Lets each connection's window grow to cover the round trip (16 MB ≈ 400 Mbit/s at 320 ms). |
+   | `tcp_mem` cap | Stops dozens of big buffers pushing the kernel into TCP memory pressure, which throttles *every* connection on the machine. |
+   | `tcp_mtu_probing=1` | Recovers when a router on the path silently drops large packets. |
+
+These are kernel-wide settings: a container using host networking shares them with
+everything else on the host. On a NAS or a busy Docker host, switching congestion
+control and resizing buffers for one app's benefit changes the behaviour of every other
+service's traffic, and other apps may tune the same settings differently. A VM has its
+own kernel, so fetcharr can be tuned aggressively without touching anything else.
+
+A VM also gives you:
+
+- **Isolation:** two dozen saturated connections and constant disk writes stay inside a
+  box with fixed CPU and memory, and a stuck transfer can't slow your NAS or Plex.
+- **Direct storage:** on Proxmox, virtiofs shares a host folder into the VM at
+  near-native speed, with no NFS or SMB in between, so files land straight in the library.
+- **Snapshots and backups** of the whole setup, and a clean way to throw it away.
+
+Running fetcharr straight on a Linux host is fine if that host does little else; copy the
+sysctl block from `infra/05-productionize.sh` into `/etc/sysctl.d/` there instead.
+
+### On a Proxmox VE VM (example scripts)
+
+`infra/` holds the scripts used to build such a VM. They're examples: every setting is
+an environment variable with a neutral default, and they run from your workstation over
+SSH.
 
 | Script | Does |
 |---|---|
-| `01-create-vm.sh` | Debian 13 cloud-init VM on a Proxmox host |
+| `01-create-vm.sh` | Debian 13 cloud-init VM on a Proxmox host, plus a `fetcharr` SSH alias |
 | `02-provision-vm.sh` | Docker, guest agent, app folders |
 | `03-probe-seedbox.sh` | checks SSH key auth and whether HTTPS honours Range requests |
 | `04-deploy.sh` | ships the repo plus your `config/` over SSH, rebuilds and restarts |
-| `05-productionize.sh` | virtiofs-mounts a host media folder into the VM, applies TCP tuning |
+| `05-productionize.sh` | virtiofs-mounts a host media folder into the VM, applies the TCP tuning |
+
+```bash
+PVE=myproxmox IP=192.168.1.50/24 GW=192.168.1.1 ./infra/01-create-vm.sh
+./infra/02-provision-vm.sh
+./infra/03-probe-seedbox.sh
+PVE=myproxmox HOSTPATH=/tank/media ./infra/05-productionize.sh   # Proxmox VE 8.4+
+./infra/04-deploy.sh                                              # again after every change
+```
+
+`04-deploy.sh` copies your `config/` folder, including `.env` and the SSH key, to the VM.
+That is how the container gets its secrets, so keep the VM private.
 
 ## License
 
