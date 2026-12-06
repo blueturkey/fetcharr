@@ -164,8 +164,88 @@ A VM also gives you:
   near-native speed, with no NFS or SMB in between, so files land straight in the library.
 - **Snapshots and backups** of the whole setup, and a clean way to throw it away.
 
-Running fetcharr straight on a Linux host is fine if that host does little else; copy the
-sysctl block from `infra/05-productionize.sh` into `/etc/sysctl.d/` there instead.
+Running the container straight on a Linux host is fine too, especially one that does
+little else: see the next section.
+
+### Tuning a Docker host by hand
+
+To run only the container, apply the same network settings to the host yourself. They
+need root, affect every program on that host, and must be set on the host: a container
+using host networking can't change them, and Docker won't apply `net.*` sysctls to one.
+
+**Most important:** fetcharr asks for a fixed 4 MB receive buffer per connection, and the
+kernel silently caps that at `net.core.rmem_max`, which defaults to about 208 KB. Left
+alone, each connection tops out at roughly 1 MB/s on a 300 ms link. If you change only
+one thing, raise `rmem_max`.
+
+**1. Note the current values** so you can undo later. (`sysctl` is in `/usr/sbin`, which
+some distros, Debian included, leave off a normal user's PATH, hence `sudo`.)
+
+```bash
+sudo sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc \
+  net.core.rmem_max net.core.wmem_max net.ipv4.tcp_rmem net.ipv4.tcp_wmem \
+  net.ipv4.tcp_mem net.ipv4.tcp_mtu_probing | tee ~/sysctl-before-fetcharr.txt
+```
+
+**2. Check BBR is available** (Linux 4.9+; it is a module on most distros):
+
+```bash
+sudo modprobe tcp_bbr
+sudo sysctl net.ipv4.tcp_available_congestion_control # should list bbr
+echo tcp_bbr | sudo tee /etc/modules-load.d/bbr.conf  # load it at boot
+```
+
+**3. Create `/etc/sysctl.d/99-fetcharr.conf`:**
+
+```ini
+# BBR + fair-queue pacing: keeps long, slightly lossy routes at full speed
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+
+# Allow buffers up to 16 MB per connection (≈ 400 Mbit/s at 320 ms)
+net.core.rmem_max = 16777216
+net.core.wmem_max = 16777216
+net.ipv4.tcp_rmem = 4096 131072 16777216
+net.ipv4.tcp_wmem = 4096 65536 16777216
+
+# Recover when a router on the path drops large packets
+net.ipv4.tcp_mtu_probing = 1
+```
+
+**4. Apply it and check:**
+
+```bash
+sudo sysctl --system
+sudo sysctl net.ipv4.tcp_congestion_control net.core.rmem_max
+```
+
+During a download, `ss -tin | grep -c bbr` counts connections using BBR. The Network
+page shows throughput and retransmits.
+
+**Sizing:** a connection needs a buffer of about *bandwidth × round-trip time*. For
+200 Mbit/s at 300 ms that is 7.5 MB, so the 16 MB ceiling has headroom. Only raise it
+for faster lines, and check the round-trip time on the Network page. Smaller buffers
+mean you need more connections (`segments_per_file` × `parallel_files`) to fill the line.
+
+**Leave `tcp_mem` alone on a normal host.** The VM script sets it because a 2 GB VM's
+default allowance for TCP memory is small. The default grows with RAM, so on a bigger
+host it is already larger, and lowering it would throttle every other service's traffic.
+
+**Side effects:** BBR and bigger buffers suit almost all traffic, and many cloud hosts
+already use BBR. Where it matters is a busy shared box: BBR competes harder than CUBIC
+for a congested uplink, and big buffers let each connection use more memory.
+
+**NAS and appliance hosts** often reset `/etc` on updates, so use their own startup hook
+to run `sysctl -p /path/to/99-fetcharr.conf` (or the same lines as `sysctl -w`):
+
+- **Unraid:** add the commands to `/boot/config/go`.
+- **Synology DSM:** Control Panel → Task Scheduler → Create → Triggered Task →
+  User-defined script, event *Boot-up*, user *root*.
+- **TrueNAS SCALE:** System → Advanced → Sysctl, one entry per setting.
+
+**To undo:** delete `/etc/sysctl.d/99-fetcharr.conf` and `/etc/modules-load.d/bbr.conf`,
+then reboot. Or, without rebooting, set each value back from
+`~/sysctl-before-fetcharr.txt` with `sudo sysctl -w name="value"`.
 
 ### On a Proxmox VE VM (example scripts)
 
