@@ -25,7 +25,9 @@ categories (Movies, TV, Files, …) instead of one per category.
   the seedbox has removed; a scan is a single remote `find`, so it takes seconds.
   Extra seedbox folders can be merged into a profile.
 - **Covers and ratings:** posters, IMDb ratings and Rotten Tomatoes scores for Movies and
-  TV via [OMDb](https://www.omdbapi.com/), fetched and cached server-side.
+  TV via [OMDb](https://www.omdbapi.com/), fetched and cached server-side
+  (with Plex as a poster fallback when a Plex token is set). Click a
+  cover to pick the right title by hand when the automatic match is wrong.
 - **Plex:** after a download lands, Plex is asked to scan just that folder, so new
   titles appear within seconds even when Plex reads the library over the network.
 - **Live status:** a header badge on every page (throughput, active / queued, seedbox

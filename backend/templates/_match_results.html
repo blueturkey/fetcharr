@@ -4,7 +4,7 @@
   {% for r in results %}
   {% set cur = m and r.imdbID == m.imdb_id %}
   <div class="mr{{ ' cur' if cur }}">
-    <div class="cover">{% if r.Poster and r.Poster != 'N/A' %}<img src="{{ r.Poster }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</div>
+    <div class="cover">{% if r.Poster and r.Poster != 'N/A' %}<img src="{{ r.Poster }}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">{% endif %}</div>
     <div class="body">
       <div class="name">{{ r.Title }}</div>
       <div class="muted">{{ r.Year }} · {{ r.Type }} · <a href="https://www.imdb.com/title/{{ r.imdbID }}/" target="_blank" rel="noopener">IMDb ↗</a></div>

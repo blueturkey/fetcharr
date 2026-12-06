@@ -164,18 +164,75 @@ def _ratings(d: dict) -> Tuple[Optional[str], Optional[str]]:
     return imdb, rt
 
 
-def _save_poster(url: str, imdb_id: str, covers_dir: str) -> Optional[str]:
-    if not url or url == "N/A" or not re.fullmatch(r"tt\d+", imdb_id or ""):
+def _plex_poster_url(d: dict) -> Optional[str]:
+    """Poster from Plex's metadata service, looked up by IMDb id with the PLEX_TOKEN
+    fetcharr already has. Fallback for OMDb, whose poster links go stale when IMDb
+    swaps an image. Undocumented (it's what Plex Web's Discover uses): on any
+    failure this just returns None and the cover stays blank."""
+    tok = os.environ.get("PLEX_TOKEN", "").strip()
+    if not tok:
+        return None
+    q = urllib.parse.urlencode({"type": 2 if d.get("Type") == "series" else 1,
+                                "guid": f"imdb://{d['imdbID']}", "title": d.get("Title", "")})
+    req = urllib.request.Request(
+        "https://metadata.provider.plex.tv/library/metadata/matches?" + q,
+        headers={"X-Plex-Token": tok, "Accept": "application/json",
+                 "X-Plex-Product": "fetcharr", "X-Plex-Client-Identifier": "fetcharr"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            hits = (json.loads(r.read().decode()).get("MediaContainer") or {}).get("Metadata") or []
+    except (OSError, ValueError) as e:
+        print(f"[meta] Plex poster {d['imdbID']}: {e}", flush=True)
+        return None
+    thumb = hits[0].get("thumb") if hits else None
+    return thumb if thumb and thumb.startswith("https://") else None
+
+
+def _fetch(url: str) -> Optional[bytes]:
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            return r.read()
+    except OSError:
+        return None
+
+
+POSTER_W = 342   # px; the list shows 54 px covers, so this is plenty even on 3x screens
+
+
+def _shrink(data: bytes) -> bytes:
+    """Plex's fallback posters are multi-MB originals: scale to POSTER_W and re-encode."""
+    try:
+        import io
+        from PIL import Image
+        im = Image.open(io.BytesIO(data))
+        if im.width <= POSTER_W * 1.2 and len(data) < 200_000:
+            return data
+        im = im.convert("RGB")
+        im.thumbnail((POSTER_W, POSTER_W * 3))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=85, optimize=True)
+        return out.getvalue()
+    except Exception:   # not an image we can read: keep the original bytes
+        return data
+
+
+def _save_poster(d: dict, covers_dir: str) -> Optional[str]:
+    """Save an OMDb result's poster as covers/<imdb id>.jpg: OMDb's link first, then Plex's."""
+    imdb_id = d.get("imdbID") or ""
+    if not re.fullmatch(r"tt\d+", imdb_id):
         return None
     fname = f"{imdb_id}.jpg"
     path = os.path.join(covers_dir, fname)
     if os.path.exists(path):
         return fname
-    try:
-        with urllib.request.urlopen(url, timeout=20) as r:
-            data = r.read()
-    except OSError:
+    url = d.get("Poster") or ""
+    data = _fetch(url) if url.startswith("http") else None
+    if not data:
+        alt = _plex_poster_url(d)
+        data = _fetch(alt) if alt else None
+    if not data:
         return None
+    data = _shrink(data)
     os.makedirs(covers_dir, exist_ok=True)
     tmp = path + ".part"
     with open(tmp, "wb") as fh:
@@ -226,7 +283,7 @@ def refresh(state: State, wanted: dict, covers_dir: str) -> str:
                 state.set_metadata(profile, name, None, None, None, None, None, None)
                 continue
             imdb, rt = _ratings(d)
-            poster = _save_poster(d.get("Poster", ""), d.get("imdbID", ""), covers_dir)
+            poster = _save_poster(d, covers_dir)
             state.set_metadata(profile, name, d.get("imdbID"), d.get("Title"),
                                d.get("Year"), imdb, rt, poster)
             found += 1
@@ -268,5 +325,5 @@ def pin(state: State, profile: str, name: str, imdb_id: str, covers_dir: str) ->
     if not d:
         raise RuntimeError("OMDb doesn't know that title")
     imdb, rt = _ratings(d)
-    poster = _save_poster(d.get("Poster", ""), d["imdbID"], covers_dir)
+    poster = _save_poster(d, covers_dir)
     state.set_metadata(profile, name, d["imdbID"], d.get("Title"), d.get("Year"), imdb, rt, poster)
