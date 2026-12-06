@@ -21,6 +21,7 @@ from .state import State
 API = "https://www.omdbapi.com/"
 RETRY_NOT_FOUND = 7 * 86400      # re-try an unmatched title after a week
 REFRESH_RATINGS = 30 * 86400     # ratings drift slowly; refresh monthly
+# (a match still missing its poster or rating, e.g. a new release, is retried weekly)
 CALLS_PER_RUN = 500              # stay well inside the 1000/day free quota
 
 _RE_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
@@ -102,27 +103,36 @@ class Omdb:
             raise RuntimeError(d["Error"])
         return d
 
+    def details(self, imdb_id: str) -> Optional[dict]:
+        d = self._check(self._get(i=imdb_id))
+        return d if d.get("Response") == "True" else None
+
     def lookup(self, title: str, year: Optional[int], kind: str) -> Optional[dict]:
-        """Search first and take an EXACT title hit; OMDb's t= lookup is fuzzy
-        ("Rust" -> "Rust 3"). Anything accepted must also agree on year."""
+        """Search first and keep EXACT title hits; OMDb's t= lookup is fuzzy
+        ("Rust" -> "Rust 3"). Many titles share a name (Full House 1972/1987/2004…),
+        so every exact hit within the year window is a candidate and the best known
+        one (most IMDb votes) wins; folder years are often off by one."""
         typ = "series" if kind == "tv" else "movie"
         want = _norm(title)
         titles = [title] + ([title.replace(" - ", ": ")] if " - " in title else [])
-        # 1) search (with year, then without), exact normalised title, nearest year
-        for t, y in [(t, y) for t in titles for y in ([year, None] if year else [None])]:
-            p = {"s": t, "type": typ}
-            if y:
-                p["y"] = y
-            hits = self._check(self._get(**p)).get("Search") or []
-            exact = [h for h in hits if _norm(h.get("Title", "")) == want and _year_ok(year, h.get("Year"))]
-            if exact:
-                exact.sort(key=lambda h: abs((_y(h.get("Year")) or 0) - (year or 0)))
-                d = self._check(self._get(i=exact[0]["imdbID"]))
-                if d.get("Response") == "True":
-                    return d
-        # 2) direct title lookup — accept only if title and year agree
-        #    ("Dexter - Resurrection" folder -> "Dexter: Resurrection"; "Mandalorian and Grogu"
-        #    -> "Star Wars: The Mandalorian and Grogu")
+        for t in titles:
+            cands: dict = {}
+            for q in ([{"y": year}] if year else []) + [{"page": 1}, {"page": 2}]:
+                d = self._check(self._get(s=t, type=typ, **q))
+                for h in d.get("Search") or []:
+                    if _norm(h.get("Title", "")) == want and _year_ok(year, h.get("Year")):
+                        cands.setdefault(h["imdbID"], h)
+                if q.get("page") == 1 and int(d.get("totalResults") or 0) <= 10:
+                    break   # nothing on page 2
+            if cands:
+                order = sorted(cands.values(),
+                               key=lambda h: abs((_y(h.get("Year")) or 0) - year) if year else 0)
+                full = [x for x in (self.details(h["imdbID"]) for h in order[:5]) if x]
+                if full:
+                    return max(full, key=_rank)
+        # direct title lookup — accept only if title and year agree
+        # ("Dexter - Resurrection" folder -> "Dexter: Resurrection"; "Mandalorian and Grogu"
+        # -> "Star Wars: The Mandalorian and Grogu")
         for p in [dict(t=t, y=year) for t in titles] + [dict(t=t) for t in titles]:
             d = self._check(self._get(type=typ, **{k: v for k, v in p.items() if v}))
             if d.get("Response") != "True" or not _year_ok(year, d.get("Year")):
@@ -131,6 +141,19 @@ class Omdb:
             if got == want or got.startswith(want + " ") or got.endswith(" " + want):
                 return d
         return None
+
+
+def _votes(d: dict) -> int:
+    v = (d.get("imdbVotes") or "").replace(",", "")
+    return int(v) if v.isdigit() else 0
+
+
+def _rank(d: dict) -> tuple:
+    """Well-known titles win by vote count; among obscure ones (a brand-new show has no
+    votes yet) the newest wins, since seedbox content is mostly current."""
+    v = _votes(d)
+    known = v >= 1000
+    return (known, v if known else (_y(d.get("Year")) or 0), d.get("Poster", "N/A") != "N/A")
 
 
 def _ratings(d: dict) -> Tuple[Optional[str], Optional[str]]:
@@ -180,13 +203,16 @@ def refresh(state: State, wanted: dict, covers_dir: str) -> str:
             row = have.get(name)
             if row:
                 age = now - row["fetched_at"]
-                if (row["imdb_id"] and age < REFRESH_RATINGS) or (not row["imdb_id"] and age < RETRY_NOT_FOUND):
+                complete = row["imdb_id"] and row["poster"] and row["imdb_rating"]
+                if age < (REFRESH_RATINGS if complete else RETRY_NOT_FOUND):
                     continue
             if api.calls >= CALLS_PER_RUN:
                 return f"{found} found, {missed} unmatched, paused at {api.calls} calls"
             title, year = guess_title(name)
             try:
-                d = api.lookup(title, year, kind)
+                # already matched: just refresh it (new releases gain ratings/posters later)
+                d = api.details(row["imdb_id"]) if row and row["imdb_id"] else None
+                d = d or api.lookup(title, year, kind)
             except RuntimeError as e:   # daily limit reached
                 return f"{found} found, {missed} unmatched, stopped: {e}"
             except OSError as e:
