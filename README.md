@@ -5,6 +5,16 @@ links, from one mobile-friendly web UI. A lighter, single-instance take on
 [seedsync](https://github.com/nitrobass24/seedsync): one container handles **all** your
 categories (Movies, TV, Files, …) instead of one per category.
 
+<p align="center">
+  <img src="docs/movies.jpg" alt="Movies list with covers, ratings and download buttons" width="68%">
+  &nbsp;
+  <img src="docs/phone.jpg" alt="The same list on a phone" width="26%">
+</p>
+<p align="center">
+  <img src="docs/network.jpg" alt="Network page: throughput graph, queue and transfer stats" width="68%">
+</p>
+<p align="center"><sub>Demo data (public-domain films)</sub></p>
+
 ## Features
 
 - **Browse by title:** each profile (Movies, TV, …) lists the top-level folders on the
@@ -36,20 +46,33 @@ categories (Movies, TV, Files, …) instead of one per category.
 
 ## Quick start
 
-```bash
-git clone <this repo> fetcharr && cd fetcharr
-cp config/config.example.yml config/config.yml
-cp config/.env.example config/.env
-# 1. edit config/config.yml: seedbox host, username, paths, profiles
-# 2. put your seedbox SSH private key at config/id_seedbox
-# 3. fill in config/.env (HTTPS credentials; optional OMDb key and Plex token)
+You need a Linux machine with Docker (Compose included), and SSH access to your seedbox.
 
-mkdir -p data                         # dev: downloads land in ./data
-docker compose up --build -d
+```bash
+git clone https://github.com/blueturkey/fetcharr && cd fetcharr
+./setup.sh
 ```
 
-Open `http://<host>:8080`. To write straight into your media library, point the
-`/data` volume at it: `DATA_DIR=/path/to/media docker compose up -d`.
+`setup.sh` asks for your seedbox's address and username, its HTTPS URL if it has one,
+which seedbox folders to sync, and where downloads should go. It creates an SSH key if
+you don't have one and shows the line to add on the seedbox. It writes everything to
+`config/`, then builds and starts the container. Open `http://<this machine>:8080`.
+
+Run `./setup.sh` again any time to change the answers, or edit `config/config.yml`.
+
+<details>
+<summary>Setting it up by hand instead</summary>
+
+```bash
+cp config/config.example.yml config/config.yml   # seedbox, folders, options
+cp config/.env.example config/.env               # HTTPS login, optional OMDb key / Plex token
+cp ~/.ssh/your_seedbox_key config/id_seedbox     # SSH private key for the seedbox
+echo "DATA_DIR=/path/to/media" > .env            # where downloads go (default ./data)
+docker compose up -d --build
+```
+
+See [Configuration](#configuration) for what each setting does.
+</details>
 
 See [Deployment](#deployment) for running it long-term, and why a small dedicated VM
 gets noticeably more speed out of a distant seedbox.
