@@ -11,7 +11,7 @@
 <body hx-ext="morph" hx-include="[name='q'], [name='show']" hx-sync="#filetable:replace">
   <header>
     <div class="head-l">
-      <h1>fetcharr</h1>
+      <h1><img class="logo" src="/static/cucumber.svg" alt="" width="28" height="28">fetcharr</h1>
       <div class="sub">{{ summary.n_items }} on seedbox · {{ summary.auto }} auto · channel {{ channel }} · {% if scan_stuck %}<span style="color:#f07a8c">scan stuck for {{ scan_stuck }} — last finished {{ last_scan }}</span>{% elif scanning %}scanning now{% elif last_scan %}scanned {{ last_scan }} · next scan {{ next_scan }}{% else %}not scanned yet{% endif %}</div>
     </div>
     {% include "_status.html" %}
