@@ -24,7 +24,7 @@ seedbox:
 
 transfer:
   data_channel: auto      # auto | https | sftp  (auto: HTTPS if Range-capable, else SFTP)
-  segments_per_file: 6    # lftp `pget -n` — split ONE file across N connections (HTTPS only)
+  segments_per_file: 6    # lftp `pget -n` — split ONE file across N connections
   parallel_files: 4       # files transferred at once
   # Total connections = parallel_files × segments_per_file (24 here). Keep that within
   # your seedbox's limit. max_connections is informational only (not enforced).

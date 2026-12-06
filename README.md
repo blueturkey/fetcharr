@@ -65,13 +65,46 @@ has no hardcoded hosts, paths or keys:
 | `config/.env` | secrets only: `HTTPS_USER` / `HTTPS_PASS`, `OMDB_API_KEY`, `PLEX_TOKEN` ([example](config/.env.example)) |
 | `config/id_seedbox` | SSH private key for SFTP scans (and SFTP transfers) |
 
-Key ideas:
+### Seedbox connection
+
+The seedbox is set at the top of `config/config.yml`:
+
+```yaml
+seedbox:
+  host: seedbox.example.net        # SSH/SFTP host, used for scanning
+  ssh_port: 22
+  username: myuser
+  ssh_key: /config/id_seedbox      # private key file, dropped into config/
+
+  https:                           # the fast download channel
+    enabled: true
+    base_url: https://myuser.seedbox.example.net/   # the seedbox URL
+    strip_prefix: /home/myuser     # maps an SFTP path onto that URL
+    auth: basic
+```
+
+- **`host`** is the server fetcharr reaches over SSH to list files (one remote `find` per
+  scan).
+- **`base_url`** is the web address files are downloaded from: what most providers call
+  your seedbox URL. It must serve the same folders you see over SFTP and support HTTP
+  Range requests, so files can be split across connections.
+- **`strip_prefix`** converts between the two: with the values above, the SFTP path
+  `/home/myuser/downloads/x` is fetched from `base_url` + `downloads/x`.
+- **Credentials** never go in this file: the web login goes in `config/.env` as
+  `HTTPS_USER` / `HTTPS_PASS`, and the SSH private key goes in `config/id_seedbox`.
+- No HTTPS access? Set `https.enabled: false` and downloads go over SFTP instead. Files
+  are still split across connections, but it's usually slower on long links: SSH adds
+  its own flow-control window and encryption overhead, and many seedboxes cap SSH
+  sessions.
+
+`infra/03-probe-seedbox.sh` checks that the SSH key works and that `base_url` supports
+Range requests.
+
+### Other settings
 
 - **profiles:** each maps a seedbox `remote_path` (plus optional `extra_paths`) to a
   `local_path` under `/data`, with its own `auto_sync`. A profile's kind (movie / TV /
   generic) is inferred from its name or set with `kind:`.
-- **HTTPS channel:** `https.base_url` must serve the same tree as SFTP;
-  `https.strip_prefix` maps an SFTP path onto it.
 - **Speed vs politeness:** total connections = `parallel_files × segments_per_file`.
   Keep that within what your seedbox allows.
 - **Ownership:** downloaded files are chowned to `app.write_uid` / `write_gid` so Plex
