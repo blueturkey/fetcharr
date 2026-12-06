@@ -1,0 +1,11 @@
+{% set st = live_status() %}
+<a id="status" class="status st-{{ st.level }}" href="/network" title="{{ st.label }}{% if st.rtt is not none %} · RTT {{ '%.0f'|format(st.rtt) }} ms{% endif %}"
+   hx-get="/partial/status" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:replace">
+  <span class="dot"></span>
+  <span class="st-main">{% if st.active %}↓ {{ st.rate_h }}/s{% else %}{{ st.label }}{% endif %}</span>
+  {% if st.active or st.queued or st.paused %}
+  <span class="st-sub">{{ st.active }} active{% if st.paused %} · {{ st.paused }} paused{% endif %}{% if st.queued %} · {{ st.queued }} queued{% endif %}<span class="st-left"> · {{ st.left_h }} left</span></span>
+  {% elif st.rtt is not none and st.level == 'ok' %}
+  <span class="st-sub">seedbox {{ '%.0f'|format(st.rtt) }} ms</span>
+  {% endif %}
+</a>

@@ -1,0 +1,72 @@
+# fetcharr configuration
+# Copy to config.yml and fill in. config.yml, .env and any key files are git-ignored
+# (host-specific / secret). Everything another person needs to change lives HERE —
+# the code has no hardcoded paths, hosts or keys.
+
+seedbox:
+  host: seedbox.example.net
+  ssh_port: 22
+  username: myuser
+  # Private key for SFTP. Drop the file in ./config and reference it by its in-container path.
+  ssh_key: /config/id_seedbox
+
+  # Bulk-data channel. If your seedbox serves files over HTTPS with Range support,
+  # fetcharr splits large files across many connections (big win on high-latency links).
+  https:
+    enabled: true
+    # Base URL whose path maps to the SAME tree you see over SFTP.
+    base_url: https://myuser.seedbox.example.net/
+    # SFTP gives absolute paths; strip this prefix before appending to base_url.
+    # e.g. SFTP /home/myuser/downloads/x  ->  base_url + downloads/x
+    strip_prefix: /home/myuser
+    # none | basic   (basic creds go in .env as HTTPS_USER / HTTPS_PASS — never here)
+    auth: basic
+
+transfer:
+  data_channel: auto      # auto | https | sftp  (auto: HTTPS if Range-capable, else SFTP)
+  segments_per_file: 6    # lftp `pget -n` — split ONE file across N connections (HTTPS only)
+  parallel_files: 4       # files transferred at once
+  # Total connections = parallel_files × segments_per_file (24 here). Keep that within
+  # your seedbox's limit. max_connections is informational only (not enforced).
+  max_connections: 24
+  segment_min_mb: 50      # don't segment files smaller than this
+
+scanner:
+  interval_seconds: 3600  # how often to rescan the seedbox (hourly; use "Rescan now" for manual)
+  stable_seconds: 120     # a remote file must be unchanged this long to count as complete
+
+# One instance, many roots — replaces running a separate container per category.
+profiles:
+  - name: Movies
+    remote_path: /home/myuser/downloads/movies
+    # extra_paths:                      # more seedbox folders merged into this list
+    #   - /home/myuser/downloads/tmp/*  # "/*" drops one level: tmp/<group>/<Movie>/ → <Movie>/
+    local_path: /data/Movies
+    auto_sync: false
+  - name: TV
+    remote_path: /home/myuser/downloads/tv
+    local_path: /data/TV
+    auto_sync: true
+  - name: Files
+    remote_path: /home/myuser/downloads/files
+    local_path: /data/Files
+    auto_sync: false
+
+app:
+  host: 0.0.0.0
+  port: 8080
+  state_db: /config/fetcharr.db
+  # Synced files are chowned to this uid:gid so your media consumers (Plex, etc.) can read them.
+  write_uid: 1000
+  write_gid: 1000
+
+# Plex (optional): after downloads, ask it to scan just that folder.
+# Token goes in .env as PLEX_TOKEN. Library folders are matched by name
+# (/data/Movies <-> .../Movies); set paths only if the names differ.
+# plex:
+#   url: https://plex.example.com
+#   paths:
+#     /data/Movies: /mnt/media/Movies
+
+# Covers + IMDb / Rotten Tomatoes ratings for Movies & TV: set OMDB_API_KEY in .env
+# (free key at omdbapi.com). Without it the lists simply show no covers.

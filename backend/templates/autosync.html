@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>fetcharr · auto-sync</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.3/htmx.min.js"></script>
+  {% include "_style.html" %}
+</head>
+<body>
+  <header>
+    <div class="head-l">
+      <h1>fetcharr</h1>
+      <div class="sub">auto-sync rules</div>
+    </div>
+    {% include "_status.html" %}
+  </header>
+
+  <nav class="tabs">
+    {% for p in profiles %}
+      <a href="/?profile={{ p.name }}">{{ p.name }}</a>
+    {% endfor %}
+    <a href="/autosync" class="active">Auto-sync</a>
+    <a href="/history">History</a>
+    <a href="/network">Network</a>
+  </nav>
+
+  <div class="wrap">
+    <p class="muted" style="padding:12px 14px 0">
+      Anything <b>pinned (★)</b> or matching a <b>pattern</b> is downloaded automatically on every scan
+      — ideal for TV series you follow. It only pulls <b>new</b> files; existing ones are left alone.
+    </p>
+    {% include "_autosync.html" %}
+  </div>
+</body>
+</html>

@@ -1,0 +1,204 @@
+"""Cover art + ratings (IMDb, Rotten Tomatoes) for Movies/TV items, via OMDb.
+
+Looked up server-side and cached in SQLite, with posters saved under
+/config/covers, so the API key never reaches the browser, each title costs one
+lookup (OMDb's free tier allows 1000/day), and the page loads covers locally.
+Entries are pruned once their item leaves the seedbox.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Optional, Tuple
+
+from .state import State
+
+API = "https://www.omdbapi.com/"
+RETRY_NOT_FOUND = 7 * 86400      # re-try an unmatched title after a week
+REFRESH_RATINGS = 30 * 86400     # ratings drift slowly; refresh monthly
+CALLS_PER_RUN = 500              # stay well inside the 1000/day free quota
+
+_RE_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
+_RE_CUT = re.compile(r"\b(2160p|1080p|720p|480p|bluray|blu-ray|web-?dl|webrip|hdtv|remux|"
+                     r"x26[45]|h\.?26[45]|s\d{1,2}e\d{1,3}|s\d{1,2})\b", re.I)
+_VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|m4v|ts|mov|wmv)$", re.I)
+
+
+def api_key() -> str:
+    v = os.environ.get("OMDB_API_KEY", "").strip().strip("\"'")
+    m = re.search(r"[?&]apikey=([^&\s]+)", v)  # tolerate the whole example URL
+    return m.group(1) if m else v
+
+
+def guess_title(name: str) -> Tuple[str, Optional[int]]:
+    """'Confess, Fletch (2022)' -> ('Confess, Fletch', 2022);
+    'Oasis.Dont.Look.Back.in.Anger.2026.1080p.WEB.h264-GRACE.mkv' -> ('Oasis Dont Look Back in Anger', 2026)."""
+    s = _VIDEO_EXT.sub("", name)
+    if s.count(".") >= 2 and " " not in s:
+        s = s.replace(".", " ")
+    s = s.replace("_", " ")
+    cut = len(s)
+    m = _RE_CUT.search(s)
+    if m:
+        cut = m.start()
+    ys = [y for y in _RE_YEAR.finditer(s) if y.start() > 0]  # "2012 (2009)": a title can be a year
+    year = None
+    if ys:
+        year = int(ys[0].group(1))
+        cut = min(cut, ys[0].start())
+    title = s[:cut]
+    title = re.sub(r"\((?:[A-Z]{2}|US|UK)\)", "", title)          # "Heartland (CA)"
+    title = re.sub(r"\b(unrated|extended|remastered|director'?s cut|theatrical|imax)\b.*$", "",
+                   title, flags=re.I)                            # edition tags
+    title = re.sub(r"[\s(\[\-–:,.]+$", "", title.strip())        # trailing "(", "-", ...
+    title = re.sub(r"\s+", " ", title).strip()
+    return title or name, year
+
+
+def _norm(s: str) -> str:
+    s = s.lower().replace("&", "and").replace("'", "").replace("’", "")
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def _y(s: Optional[str]) -> Optional[int]:
+    m = re.match(r"\d{4}", s or "")
+    return int(m.group(0)) if m else None
+
+
+def _year_ok(want: Optional[int], got: Optional[str]) -> bool:
+    """Release years drift a little between sources (festival vs wide release)."""
+    g = _y(got)
+    return not want or not g or abs(want - g) <= 2
+
+
+class Omdb:
+    def __init__(self, key: str):
+        self.key = key
+        self.calls = 0
+
+    def _get(self, **params) -> dict:
+        self.calls += 1
+        params["apikey"] = self.key
+        url = API + "?" + urllib.parse.urlencode(params)
+        try:
+            with urllib.request.urlopen(url, timeout=20) as r:
+                return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            if e.code == 401:  # bad/unactivated key or daily limit: stop the whole run
+                try:
+                    msg = json.loads(e.read().decode()).get("Error", "unauthorised")
+                except ValueError:
+                    msg = "unauthorised"
+                raise RuntimeError(msg)
+            raise
+
+    def _check(self, d: dict) -> dict:
+        if "limit" in (d.get("Error") or "").lower():
+            raise RuntimeError(d["Error"])
+        return d
+
+    def lookup(self, title: str, year: Optional[int], kind: str) -> Optional[dict]:
+        """Search first and take an EXACT title hit; OMDb's t= lookup is fuzzy
+        ("Rust" -> "Rust 3"). Anything accepted must also agree on year."""
+        typ = "series" if kind == "tv" else "movie"
+        want = _norm(title)
+        titles = [title] + ([title.replace(" - ", ": ")] if " - " in title else [])
+        # 1) search (with year, then without), exact normalised title, nearest year
+        for t, y in [(t, y) for t in titles for y in ([year, None] if year else [None])]:
+            p = {"s": t, "type": typ}
+            if y:
+                p["y"] = y
+            hits = self._check(self._get(**p)).get("Search") or []
+            exact = [h for h in hits if _norm(h.get("Title", "")) == want and _year_ok(year, h.get("Year"))]
+            if exact:
+                exact.sort(key=lambda h: abs((_y(h.get("Year")) or 0) - (year or 0)))
+                d = self._check(self._get(i=exact[0]["imdbID"]))
+                if d.get("Response") == "True":
+                    return d
+        # 2) direct title lookup — accept only if title and year agree
+        #    ("Dexter - Resurrection" folder -> "Dexter: Resurrection"; "Mandalorian and Grogu"
+        #    -> "Star Wars: The Mandalorian and Grogu")
+        for p in [dict(t=t, y=year) for t in titles] + [dict(t=t) for t in titles]:
+            d = self._check(self._get(type=typ, **{k: v for k, v in p.items() if v}))
+            if d.get("Response") != "True" or not _year_ok(year, d.get("Year")):
+                continue
+            got = _norm(d.get("Title", ""))
+            if got == want or got.startswith(want + " ") or got.endswith(" " + want):
+                return d
+        return None
+
+
+def _ratings(d: dict) -> Tuple[Optional[str], Optional[str]]:
+    imdb = d.get("imdbRating")
+    imdb = imdb if imdb and imdb != "N/A" else None
+    rt = next((r["Value"] for r in d.get("Ratings") or [] if r.get("Source") == "Rotten Tomatoes"), None)
+    return imdb, rt
+
+
+def _save_poster(url: str, imdb_id: str, covers_dir: str) -> Optional[str]:
+    if not url or url == "N/A" or not re.fullmatch(r"tt\d+", imdb_id or ""):
+        return None
+    fname = f"{imdb_id}.jpg"
+    path = os.path.join(covers_dir, fname)
+    if os.path.exists(path):
+        return fname
+    try:
+        with urllib.request.urlopen(url, timeout=20) as r:
+            data = r.read()
+    except OSError:
+        return None
+    os.makedirs(covers_dir, exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+    return fname
+
+
+def refresh(state: State, wanted: dict, covers_dir: str) -> str:
+    """wanted = {profile: (kind, [item names])}. Fetch what's missing or stale,
+    then drop entries (and posters) for items no longer on the seedbox."""
+    for profile, (_, names) in wanted.items():
+        state.prune_metadata(profile, set(names))
+    keep = state.metadata_posters()
+    for fname in os.listdir(covers_dir) if os.path.isdir(covers_dir) else []:
+        if fname.endswith(".jpg") and fname not in keep:
+            os.remove(os.path.join(covers_dir, fname))
+
+    key = api_key()
+    if not key:
+        return "no OMDB_API_KEY set"
+    api, now, found, missed = Omdb(key), time.time(), 0, 0
+    for profile, (kind, names) in wanted.items():
+        have = state.metadata_map(profile)
+        for name in names:
+            row = have.get(name)
+            if row:
+                age = now - row["fetched_at"]
+                if (row["imdb_id"] and age < REFRESH_RATINGS) or (not row["imdb_id"] and age < RETRY_NOT_FOUND):
+                    continue
+            if api.calls >= CALLS_PER_RUN:
+                return f"{found} found, {missed} unmatched, paused at {api.calls} calls"
+            title, year = guess_title(name)
+            try:
+                d = api.lookup(title, year, kind)
+            except RuntimeError as e:   # daily limit reached
+                return f"{found} found, {missed} unmatched, stopped: {e}"
+            except OSError as e:
+                print(f"[meta] {name}: {e}", flush=True)
+                continue
+            if not d:
+                missed += 1
+                state.set_metadata(profile, name, None, None, None, None, None, None)
+                continue
+            imdb, rt = _ratings(d)
+            poster = _save_poster(d.get("Poster", ""), d.get("imdbID", ""), covers_dir)
+            state.set_metadata(profile, name, d.get("imdbID"), d.get("Title"),
+                               d.get("Year"), imdb, rt, poster)
+            found += 1
+    return f"{found} found, {missed} unmatched ({api.calls} calls)"

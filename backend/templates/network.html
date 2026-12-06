@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>fetcharr · network</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.3/htmx.min.js"></script>
+  {% include "_style.html" %}
+</head>
+<body>
+  <header>
+    <div class="head-l">
+      <h1>fetcharr</h1>
+      <div class="sub">live transfer telemetry to {{ host }}</div>
+    </div>
+    {% include "_status.html" %}
+  </header>
+
+  <nav class="tabs">
+    {% for p in profiles %}
+      <a href="/?profile={{ p.name }}">{{ p.name }}</a>
+    {% endfor %}
+    <a href="/autosync">Auto-sync</a>
+    <a href="/history">History</a>
+    <a href="/network" class="active">Network</a>
+  </nav>
+
+  <div class="wrap">
+    <div class="graph-card">
+      <div class="graph-head">
+        <div><div class="k">Throughput · while transferring</div><div class="now" id="g-now">–</div></div>
+        <div class="ranges" id="ranges">
+          <button data-r="15m" class="on">15m</button><button data-r="1h">1h</button>
+          <button data-r="24h">24h</button><button data-r="7d">7d</button>
+        </div>
+      </div>
+      <svg id="graph" preserveAspectRatio="none"></svg>
+      <div class="graph-tip" id="g-tip">&nbsp;</div>
+    </div>
+    {% include "_netstats.html" %}
+  </div>
+
+  <script>
+  (function () {
+    var svg = document.getElementById('graph'), tip = document.getElementById('g-tip'),
+        nowEl = document.getElementById('g-now'), range = '15m', data = null, timer = null;
+    var NS = 'http://www.w3.org/2000/svg';
+    try { range = localStorage.getItem('fetcharr-range') || '15m'; } catch (e) {}
+
+    function human(b) {
+      var u = ['B', 'KB', 'MB', 'GB']; var i = 0;
+      while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+      return (i ? b.toFixed(b < 10 ? 1 : 0) : Math.round(b)) + ' ' + u[i];
+    }
+    function axis(v) {               // round ticks: step of 1/2/5 × 10^n MB, 3–5 lines
+      var mb = Math.max(v / 1048576, 1) / 4, p = Math.pow(10, Math.floor(Math.log10(mb)));
+      var step = [1, 2, 5, 10].find(function (k) { return k * p >= mb; }) * p;
+      var n = Math.max(1, Math.ceil(Math.max(v / 1048576, 1) / step));
+      return { max: n * step * 1048576, n: n };
+    }
+    function tlabel(t) {
+      var d = new Date(t * 1000);
+      if (range === '7d') return d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.getHours() + 'h';
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    function el(name, attrs, text) {
+      var e = document.createElementNS(NS, name);
+      for (var k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      svg.appendChild(e); return e;
+    }
+
+    function draw() {
+      if (!data) return;
+      var W = svg.clientWidth || 600, H = svg.clientHeight || 190, L = 46, R = 6, T = 8, B = 20;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      var pts = data.points, t0 = data.since, t1 = data.now;
+      var showPeak = range === '24h' || range === '7d';
+      var ax = axis(pts.reduce(function (m, p) { return Math.max(m, showPeak ? p[2] : p[1]); }, 0)), vmax = ax.max;
+      var x = function (t) { return L + (t - t0) / (t1 - t0) * (W - L - R); };
+      var y = function (v) { return T + (1 - v / vmax) * (H - T - B); };
+      for (var i = 0; i <= ax.n; i++) {        // grid + y labels
+        var v = vmax * i / ax.n, yy = y(v);
+        el('line', { x1: L, x2: W - R, y1: yy, y2: yy, 'class': 'grid' });
+        el('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end' }, i ? human(v).replace(' ', '') : '0');
+      }
+      for (var j = 0; j <= 4; j++) {           // x labels
+        var tt = t0 + (t1 - t0) * j / 4;
+        el('text', { x: x(tt), y: H - 5, 'text-anchor': j === 0 ? 'start' : (j === 4 ? 'end' : 'middle') }, tlabel(tt));
+      }
+      if (pts.length < 2) {
+        el('text', { x: (L + W) / 2, y: H / 2, 'text-anchor': 'middle' }, 'collecting data…');
+        return;
+      }
+      // break the line across gaps (restarts / no samples), so they aren't drawn as ramps
+      var step = range === '7d' ? 900 : (range === '24h' ? 60 : 2), gap = step * 3;
+      var segs = [[]];
+      pts.forEach(function (p, k) {
+        if (k && p[0] - pts[k - 1][0] > gap) segs.push([]);
+        segs[segs.length - 1].push(p);
+      });
+      segs.forEach(function (sg) {
+        if (sg.length < 2) return;
+        var line = sg.map(function (p, k) { return (k ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[1]).toFixed(1); }).join('');
+        el('path', { d: line + 'L' + x(sg[sg.length - 1][0]).toFixed(1) + ' ' + y(0) + 'L' + x(sg[0][0]).toFixed(1) + ' ' + y(0) + 'Z', 'class': 'area' });
+        if (showPeak) el('path', { d: sg.map(function (p, k) { return (k ? 'L' : 'M') + x(p[0]).toFixed(1) + ' ' + y(p[2]).toFixed(1); }).join(''), 'class': 'peak' });
+        el('path', { d: line, 'class': 'line' });
+      });
+      svg._scale = { x: x, L: L, R: R, W: W, t0: t0, t1: t1, H: H, T: T, B: B };
+    }
+
+    function hover(ev) {
+      var sc = svg._scale; if (!sc || !data || !data.points.length) return;
+      var r = svg.getBoundingClientRect();
+      var px = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) * (sc.W / r.width);
+      var t = sc.t0 + (px - sc.L) / (sc.W - sc.L - sc.R) * (sc.t1 - sc.t0);
+      var best = data.points.reduce(function (b, p) { return Math.abs(p[0] - t) < Math.abs(b[0] - t) ? p : b; });
+      var old = svg.querySelector('.cursor'); if (old) old.remove();
+      el('line', { x1: sc.x(best[0]), x2: sc.x(best[0]), y1: sc.T, y2: sc.H - sc.B, 'class': 'cursor' });
+      var when = new Date(best[0] * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', second: range === '15m' || range === '1h' ? '2-digit' : undefined });
+      tip.textContent = when + ' · ' + human(best[1]) + '/s' + ((range === '24h' || range === '7d') ? ' avg · peak ' + human(best[2]) + '/s' : '');
+    }
+    svg.addEventListener('mousemove', hover);
+    svg.addEventListener('touchmove', hover, { passive: true });
+    svg.addEventListener('touchstart', hover, { passive: true });
+    svg.addEventListener('mouseleave', function () { var c = svg.querySelector('.cursor'); if (c) c.remove(); tip.innerHTML = '&nbsp;'; });
+
+    function load() {
+      fetch('/api/rate?range=' + range).then(function (r) { return r.json(); }).then(function (d) {
+        data = d; draw();
+        // summary for the selected range (not "now": the tiles below show the live rate)
+        var act = d.points.filter(function (p) { return p[1] > 1048576; });
+        var avg = act.length ? act.reduce(function (a, p) { return a + p[1]; }, 0) / act.length : 0;
+        var peak = d.points.reduce(function (m, p) { return Math.max(m, p[2]); }, 0);
+        nowEl.innerHTML = d.points.length ? 'avg ' + human(avg) + '/s <small class="muted" style="font-size:12px; font-weight:500">· peak ' + human(peak) + '/s</small>' : '–';
+      }).catch(function () {});
+    }
+    function schedule() {
+      clearInterval(timer);
+      timer = setInterval(load, (range === '15m' || range === '1h') ? 2000 : 60000);
+      load();
+    }
+    document.querySelectorAll('#ranges button').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.r === range);
+      b.addEventListener('click', function () {
+        range = b.dataset.r;
+        try { localStorage.setItem('fetcharr-range', range); } catch (e) {}
+        document.querySelectorAll('#ranges button').forEach(function (o) { o.classList.toggle('on', o === b); });
+        tip.innerHTML = '&nbsp;'; schedule();
+      });
+    });
+    window.addEventListener('resize', draw);
+    schedule();
+  })();
+  </script>
+</body>
+</html>

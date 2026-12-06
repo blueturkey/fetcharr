@@ -1,0 +1,112 @@
+<div id="netstats" hx-get="/partial/netstats" hx-trigger="every 2s" hx-swap="outerHTML">
+  <div class="sec">Now</div>
+  <div class="stats">
+    <div class="stat {{ 'hot' if n_down }}">
+      <div class="k">Throughput</div>
+      <div class="v">{{ rate_h }}<small>/s</small></div>
+    </div>
+    <div class="stat">
+      <div class="k">Connections</div>
+      <div class="v">{{ conns.connections if conns.available else '–' }}
+        <small>max {{ parallel }}×{{ segments }}</small></div>
+    </div>
+    <div class="stat">
+      <div class="k">Latency (RTT){% if rtt_probed %} *{% endif %}</div>
+      <div class="v">{% if rtt is not none %}{{ '%.0f'|format(rtt) }}<small> ms</small>{% else %}–{% endif %}</div>
+    </div>
+    <div class="stat">
+      <div class="k">Retransmits <small>≈ loss</small></div>
+      <div class="v">
+        {% if conns.available and conns.loss_pct is not none %}
+          {{ '%.2f'|format(conns.loss_pct) }}<small>% · {{ conns.retrans }} seg</small>
+        {% else %}–{% endif %}
+      </div>
+    </div>
+    <div class="stat">
+      <div class="k">Protocol</div>
+      <div class="v" style="font-size:16px">{{ protocol }}</div>
+    </div>
+  </div>
+
+  <div class="sec">Queue</div>
+  <div class="stats">
+    <div class="stat {{ 'hot' if n_down }}"><div class="k">Downloading</div><div class="v">{{ n_down }}<small> of {{ parallel }} slots</small></div></div>
+    <div class="stat"><div class="k">Queued</div><div class="v">{{ n_queued }}{% if n_paused %}<small> · {{ n_paused }} paused</small>{% endif %}</div></div>
+    <div class="stat"><div class="k">Remaining</div><div class="v">{{ left_h if active else '–' }}</div></div>
+    <div class="stat"><div class="k">ETA <small>at current speed</small></div><div class="v">{{ eta or '–' }}</div></div>
+  </div>
+
+  <div class="sec">History</div>
+  <div class="stats">
+    <div class="stat"><div class="k">Today</div><div class="v">{{ today.bytes_h }}<small> · {{ today.n }} file{{ 's' if today.n != 1 }}{% if today.failed %} · {{ today.failed }} failed{% endif %}</small></div></div>
+    <div class="stat"><div class="k">Last 7 days</div><div class="v">{{ week.bytes_h }}<small> · {{ week.n }} file{{ 's' if week.n != 1 }}</small></div></div>
+    <div class="stat"><div class="k">Avg while active <small>24h</small></div><div class="v">{{ avg_active_h }}<small>/s</small></div></div>
+    <div class="stat"><div class="k">Peak <small>24h</small></div><div class="v">{{ peak24_h }}<small>/s</small></div></div>
+  </div>
+
+  <div class="sec">Seedbox &amp; storage</div>
+  <div class="stats">
+    <div class="stat">
+      <div class="k">Seedbox</div>
+      <div class="v" style="font-size:16px">
+        {% if seedbox.ok %}<span style="color:#5fd196">reachable</span>{% elif seedbox.ok is none %}checking…{% else %}<span style="color:#f07a8c">unreachable</span>{% endif %}
+        <small>{% if seedbox.rtt_ms is not none %}{{ '%.0f'|format(seedbox.rtt_ms) }} ms · {% endif %}scanned {{ last_scan or 'never' }}</small>
+      </div>
+    </div>
+    {% if disk %}
+    <div class="stat">
+      <div class="k">Library disk</div>
+      <div class="v">{{ disk.free_h }}<small> free of {{ disk.total_h }}</small></div>
+      <div class="bar" style="margin-top:8px"><span style="width:{{ disk.pct }}%; background:{{ '#f07a8c' if disk.pct >= 95 else ('#ffb648' if disk.pct >= 90 else '#5cc8f0') }}"></span></div>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if rtt_probed %}
+    <p class="muted" style="padding:0 14px; font-size:12px">* no active transfer — latency is a TCP-connect probe; retransmit stats appear once a transfer is running.</p>
+  {% endif %}
+
+  <div class="sec">Active transfers <span class="muted">({{ active | length }})</span></div>
+  {% if not active %}
+    <p class="muted" style="padding:4px 14px 10px; margin:0">Nothing transferring right now.</p>
+  {% endif %}
+  {% for a in active %}
+  <div class="item">
+    <div class="row1">
+      <div class="name" style="font-weight:500">{{ a.name }}</div>
+      <div class="actions">
+        {% if a.status == 'paused' %}
+        <button class="primary" hx-post="/transfer/resume" hx-vals='{"fid": {{ a.id }}}' hx-target="#netstats" hx-swap="outerHTML">Resume</button>
+        {% else %}
+        <button hx-post="/transfer/pause" hx-vals='{"fid": {{ a.id }}}' hx-target="#netstats" hx-swap="outerHTML" {{ 'disabled' if a.status == 'downloading' and not a.frozen and not a.elapsed }}>Pause</button>
+        {% endif %}
+        <button class="danger" hx-post="/transfer/stop" hx-vals='{"fid": {{ a.id }}}' hx-target="#netstats" hx-swap="outerHTML"
+                hx-confirm="Stop {{ a.name }}? {{ 'The partial file is deleted.' if a.status != 'queued' else 'It goes back to the list.' }}">Stop</button>
+      </div>
+    </div>
+    <div class="row2">
+      <span class="pill s-{{ 'syncing' if a.status == 'downloading' else ('paused' if a.status == 'paused' else 'new') }}">{{ a.status }}</span>
+      <span>{{ a.size_h }}</span>
+      <span>{{ a.profile }}</span>
+      {% if a.elapsed %}<span>{{ 'started' if a.status == 'paused' else 'running' }} {{ a.elapsed }}{{ ' ago' if a.status == 'paused' }}</span>{% endif %}
+      {% if a.status == 'paused' %}<span class="muted">{{ 'frozen — holds a slot' if a.frozen else ('continues from where it stopped' if a.partial else 'held — starts when resumed') }}</span>{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="sec">Recently finished</div>
+  {% if not recent %}
+    <p class="muted" style="padding:4px 14px 14px; margin:0">Nothing finished in the last 7 days (recorded from this version on).</p>
+  {% endif %}
+  {% for t in recent %}
+  <div class="item">
+    <div class="row1"><div class="name" style="font-weight:500">{{ t.name }}</div></div>
+    <div class="row2">
+      <span class="pill {{ 's-local' if t.ok else 's-failed' }}">{{ 'done' if t.ok else 'failed' }}</span>
+      <span>{{ t.size_h }}</span>
+      {% if t.ok %}<span>avg {{ t.speed_h }}/s</span>{% endif %}
+      <span>{{ t.when }}</span>
+    </div>
+  </div>
+  {% endfor %}
+</div>

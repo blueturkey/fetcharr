@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>fetcharr · history</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.3/htmx.min.js"></script>
+  {% include "_style.html" %}
+</head>
+<body>
+  <header>
+    <div class="head-l">
+      <h1>fetcharr</h1>
+      <div class="sub">download history — cleared titles become eligible to sync again</div>
+    </div>
+    {% include "_status.html" %}
+  </header>
+
+  <nav class="tabs">
+    {% for p in profiles %}
+      <a href="/?profile={{ p.name }}">{{ p.name }}</a>
+    {% endfor %}
+    <a href="/autosync">Auto-sync</a>
+    <a href="/history" class="active">History</a>
+    <a href="/network">Network</a>
+  </nav>
+
+  <div class="wrap">
+    {% include "_history.html" %}
+  </div>
+</body>
+</html>

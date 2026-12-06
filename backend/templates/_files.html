@@ -1,0 +1,111 @@
+<div id="filetable" hx-vals='{"v": "__V__"}'
+     hx-get="/partial/files?profile={{ profile }}"
+     {% if summary.syncing %}hx-trigger="every 2s"{% elif scanning or importing or fetching_meta %}hx-trigger="every 5s"{% endif %}
+     hx-swap="morph:outerHTML">
+
+  <p class="muted" style="margin:12px 14px 4px">
+    <b>{{ summary.n_items }}</b> on seedbox · <b>{{ summary.available }}</b> to download ·<span style="color:#5fd196">{{ summary.have }} you have</span> · <span style="color:#63d49a">{{ summary.new }} new</span>
+    {% if summary.syncing %} · {{ summary.syncing }} syncing{% endif %}
+    {% if summary.auto %} · {{ summary.auto }} auto-sync{% endif %}
+    {% if summary.upgrades %} · <span style="color:#ffb648">{{ summary.upgrades }} upgrade{{ 's' if summary.upgrades != 1 }}</span>{% endif %}
+    {% if scanning %} · <span style="color:#5cc8f0">scanning…</span>{% endif %}
+    {% if importing %} · <span style="color:#ffb648">importing library…</span>{% endif %}
+  </p>
+
+  {% if not items and not hidden %}
+    <p class="muted" style="padding:14px">{% if q %}No matches for “{{ q }}”.{% else %}No items yet. Hit <b>Rescan</b> — the first scan of a large tree can take a moment.{% endif %}</p>
+  {% endif %}
+  {% if hidden %}
+    <p class="muted" style="padding:{{ '14px' if not items else '4px 14px 8px' }}; margin:0">
+      {% if not items %}Nothing to download{% if q %} matching “{{ q }}”{% endif %}. {% endif %}{{ hidden }} item{{ 's' if hidden != 1 }} you already have {{ 'is' if hidden == 1 else 'are' }} hidden ·
+      <a href="#" style="color:#6db0ff" onclick="var s=document.getElementById('show'); s.value='all'; s.dispatchEvent(new Event('change', {bubbles:true})); return false;">show all</a>
+    </p>
+  {% endif %}
+
+  {% for it in items %}
+  {% set m = meta.get(it.name) %}
+  <div class="item{{ ' with-cover' if has_meta }}">
+    {% if has_meta %}
+    <div class="cover">{% if m and m.poster %}<img src="/cover/{{ m.poster }}" alt="" loading="lazy">{% endif %}</div>
+    {% endif %}
+    <div class="body">
+    <div class="row1">
+      <div class="name">
+        {{ it.name }}{% if it.is_dir %}<span class="muted"> / {{ it.n_files }} file{{ 's' if it.n_files != 1 }}</span>{% endif %}
+      </div>
+      <div class="actions">
+        <form hx-post="/item/pin" hx-target="#filetable" hx-swap="morph:outerHTML" style="display:inline">
+          <input type="hidden" name="profile" value="{{ profile }}">
+          <input type="hidden" name="item" value="{{ it.name }}">
+          <button class="star {{ 'on' if it.pinned }}" title="toggle auto-sync">{{ '★' if it.auto else '☆' }}</button>
+        </form>
+        {% if it.active %}
+        {% if it.status == 'paused' %}
+        <button class="primary" hx-post="/item/transfer" hx-target="#filetable" hx-swap="morph:outerHTML"
+                hx-vals='{{ {"profile": profile, "item": it.name, "action": "resume"} | tojson }}'>Resume</button>
+        {% else %}
+        <button hx-post="/item/transfer" hx-target="#filetable" hx-swap="morph:outerHTML"
+                hx-vals='{{ {"profile": profile, "item": it.name, "action": "pause"} | tojson }}'>Pause</button>
+        {% endif %}
+        <button class="danger" hx-post="/item/transfer" hx-target="#filetable" hx-swap="morph:outerHTML"
+                hx-vals='{{ {"profile": profile, "item": it.name, "action": "stop"} | tojson }}'
+                hx-confirm="Stop downloading this? Partial files are deleted.">Stop</button>
+        {% elif it.new_files or it.status == 'failed' %}
+        <form hx-post="/item/queue" hx-target="#filetable" hx-swap="morph:outerHTML" style="display:inline">
+          <input type="hidden" name="profile" value="{{ profile }}">
+          <input type="hidden" name="item" value="{{ it.name }}">
+          <input type="hidden" name="mode" value="new">
+          <button>Download{{ ' new' if it.status == 'partial' }}</button>
+        </form>
+        {% elif it.status == 'owned' and it.upgrade %}
+        <form hx-post="/item/queue" hx-target="#filetable" hx-swap="morph:outerHTML" style="display:inline">
+          <input type="hidden" name="profile" value="{{ profile }}">
+          <input type="hidden" name="item" value="{{ it.name }}">
+          <input type="hidden" name="mode" value="upgrade">
+          <button class="danger" hx-confirm="Download the better copy and DELETE the old one from your library once it lands?">Replace</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% if m and m.imdb_id and (m.imdb_rating or m.rt_rating) %}
+    <div class="ratings">
+      {% if m.imdb_rating %}<a class="r-imdb" href="https://www.imdb.com/title/{{ m.imdb_id }}/" target="_blank" rel="noopener">IMDb <b>{{ m.imdb_rating }}</b></a>{% endif %}
+      {% if m.rt_rating %}<span class="r-rt {{ 'rotten' if m.rt_rating[:-1] | int < 60 }}">🍅 <b>{{ m.rt_rating }}</b></span>{% endif %}
+    </div>
+    {% endif %}
+    <div class="row2">
+      <span class="pill s-{{ it.status }}">{{ it.status }}</span>
+      <span>{{ it.size | human }}</span>
+      {% if it.auto %}<span class="pill tag-auto">{{ 'pinned' if it.pinned else 'matched' }}</span>{% endif %}
+      {% if it.new_files %}<span class="pill tag-new">{{ it.new_files }} new</span>{% endif %}
+      {% if it.redownload_ids %}<span class="pill s-new" title="downloaded before, then deleted — Download fetches them again; auto-sync won't">{{ it.redownload_ids | length }} deleted locally</span>{% endif %}
+      {% if it.owned_files %}<span class="pill s-owned">{{ it.owned_files }} in library</span>{% endif %}
+      {% if it.upgrade %}<span class="pill tag-up">{{ it.upgrade }}</span>{% endif %}
+      {% if it.status == 'syncing' %}<span style="color:#5cc8f0">transferring…{% if it.n_files > 1 %} {{ it.local }}/{{ it.n_files }} files{% endif %}</span>{% endif %}
+    </div>
+    {% if it.upgrade_old and it.upgrade_new %}
+    <div style="margin-top:8px; font-size:13px; background:#191d24; border:1px solid #2b313b; border-radius:8px; padding:8px 10px;">
+      <div><span class="muted">have&nbsp;</span><span class="mono" style="word-break:break-all">{{ it.upgrade_old.name }}</span> <span class="muted">· {{ it.upgrade_old.size }} · {{ it.upgrade_old.date }}</span></div>
+      <div style="margin-top:4px;"><span style="color:#ffb648">new&nbsp;</span><span class="mono" style="word-break:break-all">{{ it.upgrade_new.name }}</span> <span class="muted">· {{ it.upgrade_new.size }} · {{ it.upgrade_new.date }}</span></div>
+    </div>
+    {% endif %}
+    {% if it.new_items %}
+    <details id="nf-{{ it.file_ids[0] }}" hx-preserve="true" style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer; font-size:13px">{{ it.new_items | length }} new file{{ 's' if it.new_items | length != 1 }} to download ↓</summary>
+      <table style="margin-top:6px; border-collapse:collapse; font-size:13px; width:100%;">
+        {% for e in it.new_items[:100] %}
+        <tr>
+          <td class="mono" style="padding:2px 16px 2px 0; word-break:break-all;">{{ e.name }}</td>
+          <td class="muted" style="padding:2px 0; white-space:nowrap; vertical-align:top;">{{ e.date }}</td>
+        </tr>
+        {% endfor %}
+        {% if it.new_items | length > 100 %}
+        <tr><td class="muted" colspan="2" style="padding:4px 0;">…and {{ it.new_items | length - 100 }} more</td></tr>
+        {% endif %}
+      </table>
+    </details>
+    {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>

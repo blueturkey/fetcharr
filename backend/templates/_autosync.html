@@ -1,0 +1,38 @@
+<div id="rules">
+  {% for r in rules %}
+  <section style="padding:16px 14px; border-bottom:1px solid #2b313b;">
+    <div style="font-weight:700; font-size:16px; margin-bottom:10px;">{{ r.name }}</div>
+
+    <div class="plabel">Patterns <span class="muted">— match a name (e.g. <b>star</b> → Star Trek, Stargate); <b>*</b>/<b>?</b> wildcards</span></div>
+    <div class="chips">
+      {% for p in r.patterns %}
+        <span class="chip">{{ p.pattern }}
+          <form hx-post="/pattern/del" hx-target="#rules" hx-swap="outerHTML" style="display:inline">
+            <input type="hidden" name="id" value="{{ p.id }}">
+            <input type="hidden" name="profile" value="{{ r.name }}">
+            <button class="x" title="remove">&times;</button>
+          </form>
+        </span>
+      {% else %}<span class="muted">none</span>{% endfor %}
+    </div>
+    <form class="addp" hx-post="/pattern/add" hx-target="#rules" hx-swap="outerHTML" style="margin-bottom:14px;">
+      <input type="hidden" name="profile" value="{{ r.name }}">
+      <input type="text" name="pattern" placeholder="add a pattern…" autocomplete="off" autocapitalize="off">
+      <button class="primary">Add</button>
+    </form>
+
+    <div class="plabel">Pinned <span class="muted">— these auto-sync new files</span></div>
+    <div class="chips">
+      {% for it in r.pinned %}
+        <span class="chip">★ {{ it.name }}
+          <form hx-post="/autosync/unpin" hx-target="#rules" hx-swap="outerHTML" style="display:inline">
+            <input type="hidden" name="profile" value="{{ r.name }}">
+            <input type="hidden" name="item" value="{{ it.name }}">
+            <button class="x" title="unpin">&times;</button>
+          </form>
+        </span>
+      {% else %}<span class="muted">none — tap ★ on a series in the {{ r.name }} tab</span>{% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>

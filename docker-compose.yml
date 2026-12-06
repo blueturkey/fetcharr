@@ -1,0 +1,14 @@
+services:
+  fetcharr:
+    build: .
+    container_name: fetcharr
+    # Host networking so lftp uses the VM's tuned TCP stack (BBR, window scaling).
+    network_mode: host
+    volumes:
+      - ./config:/config
+      # Where synced media lands. Dev default: ./data. Point DATA_DIR at your
+      # library (e.g. DATA_DIR=/mnt/media) in a top-level .env or the shell.
+      - ${DATA_DIR:-./data}:/data
+    env_file:
+      - config/.env
+    restart: unless-stopped

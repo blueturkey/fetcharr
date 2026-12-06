@@ -1,0 +1,35 @@
+# Host-specific config & secrets — never committed
+config/config.yml
+config/.env
+config/id_*
+config/*.key
+config/*.pem
+!config/*.example*
+
+# Local temp sync target (dev)
+data/
+
+# State / runtime
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+config/covers/
+*.lftp-pget-status
+
+# Infra run logs
+infra/logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Top-level compose overrides (e.g. DATA_DIR)
+/.env

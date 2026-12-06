@@ -1,0 +1,21 @@
+<div id="patterns" class="patterns">
+  <div class="plabel">Auto-sync patterns <span class="muted">— a name matches it (e.g. <b>star</b> → Star Trek, Stargate); <b>*</b> / <b>?</b> wildcards work</span></div>
+  <div class="chips">
+    {% for p in patterns %}
+      <span class="chip">{{ p.pattern }}
+        <form hx-post="/pattern/del" hx-target="#patterns" hx-swap="outerHTML" style="display:inline">
+          <input type="hidden" name="id" value="{{ p.id }}">
+          <input type="hidden" name="profile" value="{{ profile }}">
+          <button class="x" title="remove">&times;</button>
+        </form>
+      </span>
+    {% else %}
+      <span class="muted">none yet</span>
+    {% endfor %}
+  </div>
+  <form class="addp" hx-post="/pattern/add" hx-target="#patterns" hx-swap="outerHTML">
+    <input type="hidden" name="profile" value="{{ profile }}">
+    <input type="text" name="pattern" placeholder="add a pattern…" autocomplete="off" autocapitalize="off">
+    <button class="primary">Add</button>
+  </form>
+</div>

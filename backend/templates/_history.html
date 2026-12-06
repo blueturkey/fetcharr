@@ -1,0 +1,38 @@
+<div id="historytable"
+     hx-get="/partial/history"
+     hx-trigger="every 10s"
+     hx-swap="outerHTML">
+
+  <div class="toolbar">
+    <span class="muted">{{ rows | length }} download{{ 's' if rows | length != 1 }} logged</span>
+    {% if rows %}
+    <button class="danger" hx-post="/history/clear" hx-target="#historytable" hx-swap="outerHTML"
+            hx-confirm="Clear ALL download history? Every title could then auto-sync again.">Clear all</button>
+    {% endif %}
+  </div>
+
+  {% if not rows %}
+    <p class="muted" style="padding:14px">Nothing downloaded yet. Completed downloads are logged here so re-added releases aren't pulled again.</p>
+  {% endif %}
+
+  {% for r in rows %}
+  <div class="item">
+    <div class="row1">
+      <div class="name">{{ r.name }}</div>
+      <div class="actions">
+        <form hx-post="/history/del" hx-target="#historytable" hx-swap="outerHTML" style="display:inline">
+          <input type="hidden" name="id" value="{{ r.id }}">
+          <button hx-confirm="Forget this download? This title can then be synced again.">Clear</button>
+        </form>
+      </div>
+    </div>
+    <div class="row2">
+      <span class="pill tag-auto">{{ r.profile }}</span>
+      <span>{{ r.quality }}</span>
+      <span>{{ r.size_h }}</span>
+      <span class="muted">{{ r.when }}</span>
+      <span class="muted mono" style="flex-basis:100%">{{ r.key }}</span>
+    </div>
+  </div>
+  {% endfor %}
+</div>

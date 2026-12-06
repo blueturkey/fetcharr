@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>fetcharr</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/htmx/2.0.3/htmx.min.js"></script>
+  <script src="https://unpkg.com/idiomorph@0.7.3/dist/idiomorph-ext.min.js"></script>
+  {% include "_style.html" %}
+</head>
+<body hx-ext="morph" hx-include="[name='q'], [name='show']" hx-sync="#filetable:replace">
+  <header>
+    <div class="head-l">
+      <h1>fetcharr</h1>
+      <div class="sub">{{ summary.n_items }} on seedbox · {{ summary.auto }} auto · channel {{ channel }} · {% if scan_stuck %}<span style="color:#f07a8c">scan stuck for {{ scan_stuck }} — last finished {{ last_scan }}</span>{% elif scanning %}scanning now{% elif last_scan %}scanned {{ last_scan }} · next scan {{ next_scan }}{% else %}not scanned yet{% endif %}</div>
+    </div>
+    {% include "_status.html" %}
+  </header>
+
+  <nav class="tabs">
+    {% for p in profiles %}
+      <a href="/?profile={{ p.name }}" class="{{ 'active' if p.name == profile else '' }}">{{ p.name }}</a>
+    {% endfor %}
+    <a href="/autosync">Auto-sync</a>
+    <a href="/history">History</a>
+    <a href="/network">Network</a>
+  </nav>
+
+  <div class="toolbar">
+    <input type="search" name="q" value="{{ q }}" placeholder="search {{ profile }}…" autocomplete="off"
+           hx-get="/partial/files?profile={{ profile }}" hx-target="#filetable" hx-swap="morph:outerHTML"
+           hx-trigger="input changed delay:300ms, search"
+           style="flex:1; min-width:150px; font:inherit; padding:9px 12px; border-radius:9px; border:1px solid #3a4454; background:#11141a; color:#e6e9ef;">
+    <select name="show" id="show" title="filter"
+            hx-get="/partial/files?profile={{ profile }}" hx-target="#filetable" hx-swap="morph:outerHTML"
+            style="font:inherit; min-height:40px; padding:8px 10px; border-radius:9px; border:1px solid #3a4454; background:#11141a; color:#e6e9ef;">
+      <option value="avail" {{ 'selected' if show != 'all' }}>To download</option>
+      <option value="all" {{ 'selected' if show == 'all' }}>Show all</option>
+    </select>
+    <button hx-post="/scan" hx-vals='{"profile": "{{ profile }}"}' hx-target="#filetable" hx-swap="morph:outerHTML">Rescan</button>
+    <button hx-post="/library/import" hx-vals='{"profile": "{{ profile }}"}' hx-target="#filetable" hx-swap="morph:outerHTML"
+            hx-confirm="Scan your existing library and mark matching titles as already-owned? (one-off, can take a minute)">Import library</button>
+  </div>
+
+  <div class="wrap">
+    {{ files_html | safe }}
+  </div>
+
+  <script>
+    // Keep the scroll position across list refreshes triggered from inside the list
+    // (the poller, Download/pin buttons) — whatever the browser does during the swap.
+    (function () {
+      var y = null;
+      document.body.addEventListener('htmx:beforeSwap', function (e) {
+        if (!e.detail.target || e.detail.target.id !== 'filetable') return;  // e.g. the status badge
+        var ft = document.getElementById('filetable');
+        var src = e.detail.requestConfig && e.detail.requestConfig.elt;
+        y = (ft && src && ft.contains(src)) ? window.scrollY : null;
+      });
+      document.body.addEventListener('htmx:afterSettle', function (e) {
+        if (!e.detail.target || e.detail.target.id !== 'filetable') return;
+        if (y !== null && Math.abs(window.scrollY - y) > 2) window.scrollTo(0, y);
+        y = null;
+      });
+    })();
+  </script>
+</body>
+</html>
