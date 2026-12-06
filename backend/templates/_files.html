@@ -26,7 +26,9 @@
   {% set m = meta.get(it.name) %}
   <div class="item{{ ' with-cover' if has_meta }}">
     {% if has_meta %}
-    <div class="cover">{% if m and m.poster %}<img src="/cover/{{ m.poster }}" alt="" loading="lazy">{% endif %}</div>
+    <button class="cover" type="button" title="Wrong or missing? Pick the match"
+            hx-get="/match" hx-target="#matchbox" hx-swap="innerHTML" hx-sync="this:replace"
+            hx-vals='{{ {"profile": profile, "item": it.name} | tojson }}'>{% if m and m.poster %}<img src="/cover/{{ m.poster }}" alt="" loading="lazy">{% else %}<span>set<br>cover</span>{% endif %}</button>
     {% endif %}
     <div class="body">
     <div class="row1">

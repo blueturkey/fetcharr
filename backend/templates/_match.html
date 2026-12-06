@@ -1,0 +1,21 @@
+<div class="mb-head">
+  <div class="mb-title">Match <span class="muted">·</span> <span class="mono">{{ item }}</span></div>
+  <button class="mb-x" type="button" onclick="this.closest('dialog').close()" aria-label="Close">✕</button>
+</div>
+<p class="muted mb-now">Now:
+  {% if m and m.imdb_id and m.imdb_id != '-' %}<a href="https://www.imdb.com/title/{{ m.imdb_id }}/" target="_blank" rel="noopener">{{ m.title }} ({{ m.year }})</a>
+  {% elif m and m.imdb_id == '-' %}no cover (set by hand)
+  {% else %}no match found{% endif %}
+</p>
+<form class="addp" hx-get="/match/search" hx-target="#matchresults" hx-swap="outerHTML" hx-sync="this:replace">
+  <input type="hidden" name="profile" value="{{ profile }}">
+  <input type="hidden" name="item" value="{{ item }}">
+  <input name="mq" value="{{ mq }}" placeholder="Title, Title (2017), or an IMDb link" autocomplete="off">
+  <button class="primary">Search</button>
+</form>
+{% include "_match_results.html" %}
+<div class="mb-foot">
+  <button type="button" hx-post="/match/set" hx-target="#filetable" hx-swap="morph:outerHTML" hx-sync="this:replace"
+          hx-vals='{{ {"profile": profile, "item": item, "imdb_id": "-"} | tojson }}'>No cover</button>
+  <span class="muted">Your pick is kept until the title leaves the seedbox.</span>
+</div>

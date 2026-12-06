@@ -23,6 +23,7 @@ RETRY_NOT_FOUND = 7 * 86400      # re-try an unmatched title after a week
 REFRESH_RATINGS = 30 * 86400     # ratings drift slowly; refresh monthly
 # (a match still missing its poster or rating, e.g. a new release, is retried weekly)
 CALLS_PER_RUN = 500              # stay well inside the 1000/day free quota
+NO_MATCH = "-"                   # imdb_id of a title set to "no cover" by hand: never looked up
 
 _RE_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
 _RE_CUT = re.compile(r"\b(2160p|1080p|720p|480p|bluray|blu-ray|web-?dl|webrip|hdtv|remux|"
@@ -201,6 +202,8 @@ def refresh(state: State, wanted: dict, covers_dir: str) -> str:
         have = state.metadata_map(profile)
         for name in names:
             row = have.get(name)
+            if row and row["imdb_id"] == NO_MATCH:
+                continue
             if row:
                 age = now - row["fetched_at"]
                 complete = row["imdb_id"] and row["poster"] and row["imdb_rating"]
@@ -228,3 +231,42 @@ def refresh(state: State, wanted: dict, covers_dir: str) -> str:
                                d.get("Year"), imdb, rt, poster)
             found += 1
     return f"{found} found, {missed} unmatched ({api.calls} calls)"
+
+
+# --- picking a match by hand ------------------------------------------------
+_RE_IMDB_ID = re.compile(r"\btt\d{5,}\b")
+
+
+def search(query: str, kind: str) -> list:
+    """Candidates for the fix-match picker. Accepts a title, "Title (2017)", or an
+    IMDb id / link. Raises RuntimeError (no key, quota) with a message to show."""
+    key = api_key()
+    if not key:
+        raise RuntimeError("No OMDB_API_KEY set")
+    api = Omdb(key)
+    m = _RE_IMDB_ID.search(query)
+    if m:
+        d = api.details(m.group(0))
+        return [d] if d else []
+    title, year = guess_title(query.strip())
+    typ = "series" if kind == "tv" else "movie"
+    for p in ([{"type": typ, "y": year}] if year else []) + [{"type": typ}, {}]:
+        hits = api._check(api._get(s=title, **p)).get("Search") or []
+        if hits:
+            return hits
+    return []
+
+
+def pin(state: State, profile: str, name: str, imdb_id: str, covers_dir: str) -> None:
+    """Set an item's match by hand. Later refreshes go by this IMDb id, so it sticks."""
+    if imdb_id == NO_MATCH:
+        state.set_metadata(profile, name, NO_MATCH, None, None, None, None, None)
+        return
+    if not re.fullmatch(r"tt\d+", imdb_id):
+        raise RuntimeError("Not an IMDb id")
+    d = Omdb(api_key()).details(imdb_id)
+    if not d:
+        raise RuntimeError("OMDb doesn't know that title")
+    imdb, rt = _ratings(d)
+    poster = _save_poster(d.get("Poster", ""), d["imdbID"], covers_dir)
+    state.set_metadata(profile, name, d["imdbID"], d.get("Title"), d.get("Year"), imdb, rt, poster)

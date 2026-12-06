@@ -46,6 +46,19 @@
     {{ files_html | safe }}
   </div>
 
+  <dialog id="matchbox" class="matchbox" onclick="if (event.target === this) this.close()"></dialog>
+  <script>
+    // fix-match picker: open once loaded, close once a pick lands
+    document.body.addEventListener('htmx:afterSwap', function (e) {
+      var d = document.getElementById('matchbox');
+      if (e.detail.target === d && !d.open) d.showModal();
+    });
+    document.body.addEventListener('htmx:afterRequest', function (e) {
+      var d = document.getElementById('matchbox');
+      if (d.open && e.detail.successful && e.detail.pathInfo.requestPath.indexOf('/match/set') === 0) d.close();
+      if (e.detail.failed && e.detail.pathInfo.requestPath.indexOf('/match/set') === 0) alert(e.detail.xhr.responseText);
+    });
+  </script>
   <script>
     // Keep the scroll position across list refreshes triggered from inside the list
     // (the poller, Download/pin buttons) — whatever the browser does during the swap.

@@ -1,0 +1,17 @@
+<div id="matchresults" class="mb-results">
+  {% if error %}<p class="muted">{{ error }}</p>
+  {% elif not results %}<p class="muted">Nothing found. Try another spelling, drop the year, or paste the IMDb link.</p>{% endif %}
+  {% for r in results %}
+  {% set cur = m and r.imdbID == m.imdb_id %}
+  <div class="mr{{ ' cur' if cur }}">
+    <div class="cover">{% if r.Poster and r.Poster != 'N/A' %}<img src="{{ r.Poster }}" alt="" loading="lazy" referrerpolicy="no-referrer">{% endif %}</div>
+    <div class="body">
+      <div class="name">{{ r.Title }}</div>
+      <div class="muted">{{ r.Year }} · {{ r.Type }} · <a href="https://www.imdb.com/title/{{ r.imdbID }}/" target="_blank" rel="noopener">IMDb ↗</a></div>
+    </div>
+    {% if cur %}<span class="pill s-owned">current</span>
+    {% else %}<button class="primary" hx-post="/match/set" hx-target="#filetable" hx-swap="morph:outerHTML" hx-sync="this:replace"
+            hx-vals='{{ {"profile": profile, "item": item, "imdb_id": r.imdbID} | tojson }}'>Use</button>{% endif %}
+  </div>
+  {% endfor %}
+</div>

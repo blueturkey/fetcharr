@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import netstats
+from . import metadata, netstats
 from .config import Config, load_config
 from .engine import Engine
 from .items import build_items
@@ -196,6 +196,44 @@ def file_transfer(request: Request, action: str, fid: int = Form(...)):
     if fn:
         fn(fid)
     return templates.TemplateResponse("_netstats.html", _net_ctx(request))
+
+
+def _kind(profile: str) -> str:
+    prof = next((p for p in cfg.profiles if p.name == profile), None)
+    return prof.kind_resolved() if prof else ""
+
+
+def _match_ctx(request: Request, profile: str, item: str, mq: str) -> dict:
+    ctx = {"request": request, "profile": profile, "item": item, "mq": mq,
+           "m": state.metadata_map(profile).get(item), "results": [], "error": ""}
+    try:
+        ctx["results"] = metadata.search(mq, _kind(profile)) if mq.strip() else []
+    except (RuntimeError, OSError) as e:
+        ctx["error"] = f"Search failed: {e}"
+    return ctx
+
+
+@app.get("/match", response_class=HTMLResponse)
+def match_open(request: Request, profile: str, item: str):
+    """The fix-match picker for one title, pre-searched with its guessed title."""
+    title, year = metadata.guess_title(item)
+    mq = f"{title} ({year})" if year else title
+    return templates.TemplateResponse("_match.html", _match_ctx(request, profile, item, mq))
+
+
+@app.get("/match/search", response_class=HTMLResponse)
+def match_search(request: Request, profile: str, item: str, mq: str = ""):
+    return templates.TemplateResponse("_match_results.html", _match_ctx(request, profile, item, mq))
+
+
+@app.post("/match/set", response_class=HTMLResponse)
+def match_set(request: Request, profile: str = Form(...), item: str = Form(...),
+              imdb_id: str = Form(...), q: str = Form(""), show: str = Form("avail")):
+    try:
+        metadata.pin(state, profile, item, imdb_id, engine.covers_dir)
+    except (RuntimeError, OSError) as e:
+        return Response(str(e), status_code=422)
+    return _files(request, profile, q, show)
 
 
 @app.post("/item/pin", response_class=HTMLResponse)
