@@ -28,7 +28,7 @@ yq() { printf "'%s'" "${1//\'/\'\'}"; }               # YAML single-quoted strin
 envq() { [[ "$1" == *"'"* ]] && printf '%s' "$1" || printf "'%s'" "$1"; }  # literal in compose .env
 
 if [ -f config/config.yml ] && ! yes_no "config/config.yml exists. Overwrite it?" N; then
-  echo "Keeping your config. Start with: docker compose up -d --build"
+  echo "Keeping your config. Start with: docker compose pull && docker compose up -d"
   exit 0
 fi
 
@@ -163,10 +163,12 @@ echo "  config/.env         passwords and keys"
 echo "  config/id_seedbox   SSH key"
 echo "  .env                DATA_DIR=$DATA"
 echo
-if command -v docker >/dev/null 2>&1 && yes_no "Build and start fetcharr now?" Y; then
-  docker compose up -d --build
+if command -v docker >/dev/null 2>&1 && yes_no "Start fetcharr now?" Y; then
+  # the published image if there is one; otherwise compose builds it from this checkout
+  docker compose pull 2>/dev/null || echo "(no published image found; building locally)"
+  docker compose up -d
   echo
   echo "fetcharr is running: http://localhost:8080 (or this machine's address, port 8080)"
 else
-  echo "Start it with: docker compose up -d --build"
+  echo "Start it with: docker compose pull && docker compose up -d"
 fi

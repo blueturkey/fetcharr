@@ -378,6 +378,7 @@ def _status() -> dict:
 
 
 templates.env.globals["live_status"] = _status  # header badge on every page
+templates.env.globals["app_version"] = os.environ.get("FETCHARR_VERSION", "dev")
 
 
 @app.get("/partial/status", response_class=HTMLResponse)
@@ -481,4 +482,5 @@ def partial_netstats(request: Request):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "profiles": [p.name for p in cfg.profiles]}
+    return {"status": "ok", "version": os.environ.get("FETCHARR_VERSION", "dev"),
+            "profiles": [p.name for p in cfg.profiles]}

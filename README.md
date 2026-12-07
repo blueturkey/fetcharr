@@ -56,7 +56,8 @@ git clone https://github.com/blueturkey/fetcharr && cd fetcharr
 `setup.sh` asks for your seedbox's address and username, its HTTPS URL if it has one,
 which seedbox folders to sync, and where downloads should go. It creates an SSH key if
 you don't have one and shows the line to add on the seedbox. It writes everything to
-`config/`, then builds and starts the container. Open `http://<this machine>:8080`.
+`config/`, then downloads the prebuilt image and starts it. Open
+`http://<this machine>:8080`.
 
 Run `./setup.sh` again any time to change the answers, or edit `config/config.yml`.
 
@@ -68,7 +69,7 @@ cp config/config.example.yml config/config.yml   # seedbox, folders, options
 cp config/.env.example config/.env               # HTTPS login, optional OMDb key / Plex token
 cp ~/.ssh/your_seedbox_key config/id_seedbox     # SSH private key for the seedbox
 echo "DATA_DIR=/path/to/media" > .env            # where downloads go (default ./data)
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
 
 See [Configuration](#configuration) for what each setting does.
@@ -181,9 +182,30 @@ The [Quick start](#quick-start) is the whole install. For long-term use:
   so Plex/Jellyfin and Sonarr/Radarr see files as soon as they finish.
 - **Ownership:** set `app.write_uid` / `write_gid` in `config.yml` to the user your media
   apps run as.
-- **Updating:** `git pull && docker compose up -d --build`. Downloads in progress pick up
-  where they stopped after the restart.
+- **Updating:** see [Updating](#updating). Downloads in progress pick up where they
+  stopped after the restart.
 - **Port 8080** has no login (see [Security](#security)).
+
+### Updating
+
+Releases are published as a ready-built image, `ghcr.io/blueturkey/fetcharr`, for
+x86-64 and ARM (Raspberry Pi, ARM NAS boxes). In your fetcharr folder:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+That fetches the newest release and restarts on it; your settings, database and covers
+live in `config/` and are kept. Check which version is running by hovering over the
+status badge, or at `http://<host>:8080/health`.
+
+- **Stay on a version:** put `FETCHARR_TAG=1.2.0` in the `.env` next to
+  `docker-compose.yml` (default `latest`). `edge` tracks unreleased changes on `main`.
+- **Automatic updates:** an updater such as Watchtower can run the pull for you.
+- **Changes to the compose file or `setup.sh`** arrive with `git pull`, so run that now
+  and then too.
+- **Building from source instead:** `git pull && docker compose up -d --build` builds
+  from your checkout. That's also what happens automatically if the image can't be pulled.
 
 ### Why a dedicated VM is worth it
 
@@ -327,6 +349,16 @@ PVE=myproxmox HOSTPATH=/tank/media ./infra/05-productionize.sh   # Proxmox VE 8.
 
 `04-deploy.sh` copies your `config/` folder, including `.env` and the SSH key, to the VM.
 That is how the container gets its secrets, so keep the VM private.
+
+## Releasing
+
+Every push to `main` publishes `ghcr.io/blueturkey/fetcharr:edge`. To release a version,
+push a tag; GitHub Actions ([workflow](.github/workflows/docker.yml)) builds for amd64 and
+arm64 and publishes `:1.2.0`, `:1.2` and `:latest`:
+
+```bash
+git tag v1.2.0 && git push origin v1.2.0
+```
 
 ## License
 

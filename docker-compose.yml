@@ -1,5 +1,9 @@
 services:
   fetcharr:
+    # Prebuilt image, updated with: docker compose pull && docker compose up -d
+    # Pin a release with FETCHARR_TAG=1.2.0 in ./.env (default: latest release).
+    image: ghcr.io/blueturkey/fetcharr:${FETCHARR_TAG:-latest}
+    # Or build from this checkout instead: docker compose up -d --build
     build: .
     container_name: fetcharr
     # Host networking so lftp uses the VM's tuned TCP stack (BBR, window scaling).
