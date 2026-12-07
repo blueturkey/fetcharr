@@ -33,7 +33,7 @@
     <div class="body">
     <div class="row1">
       <div class="name">
-        {{ it.name }}{% if it.is_dir %}<span class="muted"> / {{ it.n_files }} file{{ 's' if it.n_files != 1 }}</span>{% endif %}
+        {% if m and m.imdb_id and m.imdb_id != '-' %}<a class="title-link" href="https://www.imdb.com/title/{{ m.imdb_id }}/" target="_blank" rel="noopener" title="{{ m.title }} ({{ m.year }}) on IMDb">{{ it.name }}<span class="ext">↗</span></a>{% else %}{{ it.name }}{% endif %}{% if it.is_dir %}<span class="muted"> / {{ it.n_files }} file{{ 's' if it.n_files != 1 }}</span>{% endif %}
       </div>
       <div class="actions">
         <form hx-post="/item/pin" hx-target="#filetable" hx-swap="morph:outerHTML" style="display:inline">
@@ -72,7 +72,7 @@
     {% if m and m.imdb_id and (m.imdb_rating or m.rt_rating) %}
     <div class="ratings">
       {% if m.imdb_rating %}<a class="r-imdb" href="https://www.imdb.com/title/{{ m.imdb_id }}/" target="_blank" rel="noopener">IMDb <b>{{ m.imdb_rating }}</b></a>{% endif %}
-      {% if m.rt_rating %}<span class="r-rt {{ 'rotten' if m.rt_rating[:-1] | int < 60 }}">🍅 <b>{{ m.rt_rating }}</b></span>{% endif %}
+      {% if m.rt_rating %}<a class="r-rt {{ 'rotten' if m.rt_rating[:-1] | int < 60 }}" href="https://www.rottentomatoes.com/search?search={{ m.title | urlencode }}" target="_blank" rel="noopener">🍅 <b>{{ m.rt_rating }}</b></a>{% endif %}
     </div>
     {% endif %}
     <div class="row2">
