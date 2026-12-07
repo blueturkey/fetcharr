@@ -102,6 +102,10 @@ class State:
             self._conn.execute("ALTER TABLE history ADD COLUMN missing INTEGER NOT NULL DEFAULT 0")
         except sqlite3.OperationalError:
             pass  # column already exists
+        try:  # migration: short synopsis per title
+            self._conn.execute("ALTER TABLE metadata ADD COLUMN plot TEXT")
+        except sqlite3.OperationalError:
+            pass
         self._conn.commit()
 
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
@@ -338,12 +342,12 @@ class State:
             "SELECT * FROM metadata WHERE profile=?", (profile,)).fetchall()}
 
     def set_metadata(self, profile, name, imdb_id, title, year, imdb_rating,
-                     rt_rating, poster) -> None:
+                     rt_rating, poster, plot=None) -> None:
         self._exec(
             "INSERT OR REPLACE INTO metadata"
-            "(profile,name,imdb_id,title,year,imdb_rating,rt_rating,poster,fetched_at)"
-            " VALUES(?,?,?,?,?,?,?,?,?)",
-            (profile, name, imdb_id, title, year, imdb_rating, rt_rating, poster, time.time()))
+            "(profile,name,imdb_id,title,year,imdb_rating,rt_rating,poster,plot,fetched_at)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (profile, name, imdb_id, title, year, imdb_rating, rt_rating, poster, plot, time.time()))
 
     def prune_metadata(self, profile: str, keep: set) -> None:
         gone = [n for n in self.metadata_map(profile) if n not in keep]

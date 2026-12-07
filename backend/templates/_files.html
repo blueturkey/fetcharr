@@ -75,6 +75,9 @@
       {% if m.rt_rating %}<a class="r-rt {{ 'rotten' if m.rt_rating[:-1] | int < 60 }}" href="https://www.rottentomatoes.com/search?search={{ m.title | urlencode }}" target="_blank" rel="noopener">🍅 <b>{{ m.rt_rating }}</b></a>{% endif %}
     </div>
     {% endif %}
+    {% if m and m.plot %}
+    <p class="plot" title="Tap to show all" onclick="this.classList.toggle('open')">{{ m.plot }}</p>
+    {% endif %}
     <div class="row2">
       <span class="pill s-{{ it.status }}">{{ it.status }}</span>
       <span>{{ it.size | human }}</span>

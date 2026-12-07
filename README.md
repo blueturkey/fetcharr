@@ -34,7 +34,7 @@ categories (Movies, TV, Files, …) instead of one per category.
 - **Follows the seedbox:** hourly scans (or **Rescan**) pick up new files and drop ones
   the seedbox has removed; a scan is a single remote `find`, so it takes seconds.
   Extra seedbox folders can be merged into a profile.
-- **Covers and ratings:** posters, IMDb ratings and Rotten Tomatoes scores for Movies and
+- **Covers and ratings:** posters, a short synopsis, IMDb ratings and Rotten Tomatoes scores for Movies and
   TV via [OMDb](https://www.omdbapi.com/), fetched and cached server-side
   (with Plex as a poster fallback when a Plex token is set). Click a
   cover to pick the right title by hand when the automatic match is wrong.

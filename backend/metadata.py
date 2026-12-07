@@ -157,6 +157,12 @@ def _rank(d: dict) -> tuple:
     return (known, v if known else (_y(d.get("Year")) or 0), d.get("Poster", "N/A") != "N/A")
 
 
+def _plot(d: dict) -> Optional[str]:
+    """OMDb's short plot (a sentence or two), or None."""
+    p = (d.get("Plot") or "").strip()
+    return p if p and p != "N/A" else None
+
+
 def _ratings(d: dict) -> Tuple[Optional[str], Optional[str]]:
     imdb = d.get("imdbRating")
     imdb = imdb if imdb and imdb != "N/A" else None
@@ -285,7 +291,7 @@ def refresh(state: State, wanted: dict, covers_dir: str) -> str:
             imdb, rt = _ratings(d)
             poster = _save_poster(d, covers_dir)
             state.set_metadata(profile, name, d.get("imdbID"), d.get("Title"),
-                               d.get("Year"), imdb, rt, poster)
+                               d.get("Year"), imdb, rt, poster, _plot(d))
             found += 1
     return f"{found} found, {missed} unmatched ({api.calls} calls)"
 
@@ -326,4 +332,5 @@ def pin(state: State, profile: str, name: str, imdb_id: str, covers_dir: str) ->
         raise RuntimeError("OMDb doesn't know that title")
     imdb, rt = _ratings(d)
     poster = _save_poster(d, covers_dir)
-    state.set_metadata(profile, name, d["imdbID"], d.get("Title"), d.get("Year"), imdb, rt, poster)
+    state.set_metadata(profile, name, d["imdbID"], d.get("Title"), d.get("Year"), imdb, rt, poster,
+                       _plot(d))
