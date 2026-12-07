@@ -61,6 +61,19 @@ you don't have one and shows the line to add on the seedbox. It writes everythin
 
 Run `./setup.sh` again any time to change the answers, or edit `config/config.yml`.
 
+**Keeping it up to date:** the clone only holds the setup files (`setup.sh`,
+`docker-compose.yml`, examples). fetcharr itself runs from the same prebuilt image as the
+image-only setup below, `ghcr.io/blueturkey/fetcharr:latest`. To update, in the
+`fetcharr` folder:
+
+```bash
+git pull && docker compose pull && docker compose up -d
+```
+
+`git pull` brings any changes to the setup files; the rest downloads the new image and
+restarts on it. Your answers, database and covers in `config/` are kept. More in
+[Updating](#updating).
+
 <details>
 <summary>Setting it up by hand instead</summary>
 
@@ -73,6 +86,61 @@ docker compose pull && docker compose up -d
 ```
 
 See [Configuration](#configuration) for what each setting does.
+</details>
+
+### Using the image only (no clone)
+
+The image is `ghcr.io/blueturkey/fetcharr` (`latest`, or a version such as `1.0.0`), for
+x86-64 and ARM. You need three files in a `config/` folder: settings, secrets, and the
+seedbox SSH key.
+
+```bash
+mkdir -p fetcharr/config && cd fetcharr
+curl -fsSL -o config/config.yml https://raw.githubusercontent.com/blueturkey/fetcharr/main/config/config.example.yml
+curl -fsSL -o config/.env https://raw.githubusercontent.com/blueturkey/fetcharr/main/config/.env.example
+cp ~/.ssh/your_seedbox_key config/id_seedbox
+```
+
+Edit `config/config.yml` (seedbox host, username, HTTPS URL, folders) and `config/.env`
+(HTTPS login; optional OMDb key and Plex token). Then save this as `docker-compose.yml`,
+changing `/path/to/media` to where downloads should go:
+
+```yaml
+services:
+  fetcharr:
+    image: ghcr.io/blueturkey/fetcharr:latest
+    container_name: fetcharr
+    network_mode: host            # lftp uses the host's (tunable) TCP stack
+    volumes:
+      - ./config:/config          # settings, database, cached covers
+      - /path/to/media:/data      # Movies/, TV/, Files/ land here
+    env_file: config/.env
+    restart: unless-stopped
+```
+
+```bash
+docker compose up -d
+```
+
+Open `http://<this machine>:8080`. Update later with
+`docker compose pull && docker compose up -d`.
+
+<details>
+<summary>Plain <code>docker run</code> instead of Compose</summary>
+
+```bash
+docker run -d --name fetcharr --network host --restart unless-stopped \
+  -v "$PWD/config:/config" -v /path/to/media:/data \
+  --env-file config/.env ghcr.io/blueturkey/fetcharr:latest
+```
+
+`docker run --env-file` keeps quotes as part of the value, so write
+`HTTPS_PASS=secret`, not `HTTPS_PASS="secret"`. To update:
+
+```bash
+docker pull ghcr.io/blueturkey/fetcharr:latest
+docker rm -f fetcharr     # then the same docker run command again
+```
 </details>
 
 See [Deployment](#deployment) for running it long-term, and why a small dedicated VM
@@ -189,23 +257,54 @@ The [Quick start](#quick-start) is the whole install. For long-term use:
 ### Updating
 
 Releases are published as a ready-built image, `ghcr.io/blueturkey/fetcharr`, for
-x86-64 and ARM (Raspberry Pi, ARM NAS boxes). In your fetcharr folder:
+x86-64 and ARM (Raspberry Pi, ARM NAS boxes). Updating swaps the container for the new
+image; your settings, database and covers live in `config/` and are kept, and downloads
+in progress continue from where they stopped.
+
+Both quick starts run the same image, so updating is the same apart from `git pull`:
+
+**Cloned the repo and ran `setup.sh`:** in the `fetcharr` folder:
+
+```bash
+git pull && docker compose pull && docker compose up -d
+```
+
+**Image only, with your own `docker-compose.yml`:** in that folder:
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-That fetches the newest release and restarts on it; your settings, database and covers
-live in `config/` and are kept. Check which version is running by hovering over the
-status badge, or at `http://<host>:8080/health`.
+**With `docker run`:**
 
-- **Stay on a version:** put `FETCHARR_TAG=1.2.0` in the `.env` next to
-  `docker-compose.yml` (default `latest`). `edge` tracks unreleased changes on `main`.
-- **Automatic updates:** an updater such as Watchtower can run the pull for you.
-- **Changes to the compose file or `setup.sh`** arrive with `git pull`, so run that now
-  and then too.
-- **Building from source instead:** `git pull && docker compose up -d --build` builds
-  from your checkout. That's also what happens automatically if the image can't be pulled.
+```bash
+docker pull ghcr.io/blueturkey/fetcharr:latest
+docker rm -f fetcharr     # then your docker run command again
+```
+
+**Automatically:** a nightly cron job is all it takes (`crontab -e`):
+
+```cron
+30 4 * * * cd /path/to/fetcharr && docker compose pull -q && docker compose up -d
+```
+
+`up -d` only restarts the container when the image actually changed. Clean up old images
+now and then with `docker image prune`.
+
+Good to know:
+
+- **Which version am I on?** Hover over the status badge, or open
+  `http://<host>:8080/health`.
+- **What's new?** See the [tags](https://github.com/blueturkey/fetcharr/tags) and
+  [commits](https://github.com/blueturkey/fetcharr/commits/main).
+- **Stay on a version:** use a version tag instead of `latest`
+  (`ghcr.io/blueturkey/fetcharr:1.0.0`). In the cloned repo's compose file, set
+  `FETCHARR_TAG=1.0.0` in the `.env` next to it. `edge` follows unreleased changes on `main`.
+- **Why `git pull` for a clone?** The image carries the app; `git pull` only updates
+  the files around it (`docker-compose.yml`, `setup.sh`, examples), which rarely change.
+  The cron job above skips it, so run it by hand now and then.
+- **Building from source:** `git pull && docker compose up -d --build` builds from your
+  checkout. That also happens automatically if the image can't be pulled.
 
 ### Why a dedicated VM is worth it
 
