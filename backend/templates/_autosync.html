@@ -6,7 +6,10 @@
     <div class="plabel">Patterns <span class="muted">— match a name (e.g. <b>star</b> → Star Trek, Stargate); <b>*</b>/<b>?</b> wildcards</span></div>
     <div class="chips">
       {% for p in r.patterns %}
-        <span class="chip">{{ p.pattern }}
+        {% set n = p.matches | length %}
+        <span class="chip{{ ' loose' if n > 1 and r.name == 'TV' }}"
+              title="{% if n %}Matches now: {{ p.matches | join(', ') }}{% else %}Nothing on the seedbox matches yet{% endif %}">{{ p.pattern }}
+          <span class="cnt">{{ n }}</span>
           <form hx-post="/pattern/del" hx-target="#rules" hx-swap="outerHTML" style="display:inline">
             <input type="hidden" name="id" value="{{ p.id }}">
             <input type="hidden" name="profile" value="{{ r.name }}">
@@ -15,11 +18,18 @@
         </span>
       {% else %}<span class="muted">none</span>{% endfor %}
     </div>
-    <form class="addp" hx-post="/pattern/add" hx-target="#rules" hx-swap="outerHTML" style="margin-bottom:14px;">
+    <form class="addp" hx-post="/pattern/add" hx-target="#rules" hx-swap="outerHTML" style="margin-bottom:6px;">
       <input type="hidden" name="profile" value="{{ r.name }}">
-      <input type="text" name="pattern" placeholder="add a pattern…" autocomplete="off" autocapitalize="off">
+      <textarea name="pattern" rows="1" placeholder="add a pattern, or paste a list (one per line or comma-separated)…"
+                autocomplete="off" autocapitalize="off" spellcheck="false"
+                oninput="this.style.height='auto'; this.style.height=Math.min(this.scrollHeight, 240)+'px'"
+                onkeydown="if(event.key==='Enter' && !event.shiftKey && this.value.indexOf('\n')<0 && this.value.indexOf(',')<0){event.preventDefault(); this.form.requestSubmit();}"></textarea>
       <button class="primary">Add</button>
     </form>
+    <p class="muted hint">The number on each pattern is how many seedbox titles it matches now (hover to see them).
+      A plain name matches anywhere in a title, so <b>lost</b> also catches <i>Lost in Space</i>;
+      for one show only, add a wildcard such as <b>lost (*</b>.</p>
+    {% if r.msg %}<p class="flash">{{ r.msg }}</p>{% endif %}
 
     <div class="plabel">Pinned <span class="muted">— these auto-sync new files</span></div>
     <div class="chips">

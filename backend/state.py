@@ -243,6 +243,18 @@ class State:
         if pattern:
             self._exec("INSERT INTO patterns(profile,pattern) VALUES(?,?)", (profile, pattern))
 
+    def add_patterns(self, profile: str, patterns: List[str]) -> tuple:
+        """Bulk add; skips ones already there (case-insensitive). -> (added, skipped)"""
+        have = {p["pattern"].lower() for p in self.list_patterns(profile)}
+        added = 0
+        for pat in patterns:
+            if pat.lower() in have:
+                continue
+            self.add_pattern(profile, pat)
+            have.add(pat.lower())
+            added += 1
+        return added, len(patterns) - added
+
     def del_pattern(self, pattern_id: int) -> None:
         self._exec("DELETE FROM patterns WHERE id=?", (pattern_id,))
 

@@ -17,7 +17,7 @@ from fastapi.templating import Jinja2Templates
 from . import metadata, netstats
 from .config import Config, load_config
 from .engine import Engine
-from .items import build_items
+from .items import build_items, match_pattern, parse_pattern_list
 from .state import State
 
 app = FastAPI(title="fetcharr")
@@ -142,14 +142,19 @@ def _files(request: Request, profile: Optional[str], q: str = "", show: str = "a
     return HTMLResponse(html)
 
 
-def _autosync_ctx(request: Request) -> dict:
+def _autosync_ctx(request: Request, msg: str = "", msg_profile: str = "") -> dict:
     rules = []
     for p in cfg.profiles:
         items = build_items(cfg, state, p.name)
+        names = [i.name for i in items]
+        patterns = state.list_patterns(p.name)
+        for pat in patterns:   # what each pattern catches today, so loose ones stand out
+            pat["matches"] = [n for n in names if match_pattern(n, pat["pattern"])]
         rules.append({
             "name": p.name,
-            "patterns": state.list_patterns(p.name),
+            "patterns": patterns,
             "pinned": [i for i in items if i.pinned],
+            "msg": msg if p.name == msg_profile else "",
         })
     return {"request": request, "profiles": cfg.profiles, "rules": rules}
 
@@ -267,8 +272,15 @@ def scan_now(request: Request, profile: str = Form(...), q: str = Form(""), show
 
 @app.post("/pattern/add", response_class=HTMLResponse)
 def pattern_add(request: Request, profile: str = Form(...), pattern: str = Form("")):
-    state.add_pattern(profile, pattern)
-    return templates.TemplateResponse("_autosync.html", _autosync_ctx(request))
+    """One pattern, or many: one per line, comma-separated, or a pasted JSON list."""
+    pats = parse_pattern_list(pattern)
+    added, skipped = state.add_patterns(profile, pats)
+    msg = ""
+    if len(pats) > 1 or skipped:
+        msg = f"Added {added} pattern{'s' if added != 1 else ''}"
+        if skipped:
+            msg += f" ({skipped} already there)"
+    return templates.TemplateResponse("_autosync.html", _autosync_ctx(request, msg, profile))
 
 
 @app.post("/pattern/del", response_class=HTMLResponse)

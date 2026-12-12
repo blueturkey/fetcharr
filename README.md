@@ -26,7 +26,8 @@ categories (Movies, TV, Files, …) instead of one per category.
 - **Pause, resume, stop:** per file or per title. Downloads in progress **continue after
   a restart or redeploy** from where they stopped instead of starting over.
 - **Auto-sync:** star a title or add a wildcard pattern (`star*`, `*2160p*`) and new
-  files are pulled as they appear.
+  files are pulled as they appear. Paste a whole list at once (one per line, comma-separated
+  or JSON), e.g. when moving over from seedsync; each pattern shows what it matches.
 - **Knows your library:** a download history plus a one-off library import recognise
   what you already have under any file name, so it isn't fetched twice. Spots
   **upgrades** (higher resolution, a modern codec that saves space, AVI/XviD to

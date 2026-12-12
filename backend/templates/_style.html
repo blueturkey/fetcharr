@@ -58,7 +58,14 @@
   .chip { display: inline-flex; align-items: center; gap: 4px; background: #2a3140; border: 1px solid #3a4454; border-radius: 20px; padding: 4px 6px 4px 12px; font-size: 13px; }
   .chip .x { min-height: 0; padding: 0 6px; border: 0; background: transparent; color: #9aa4b3; font-size: 16px; line-height: 1; }
   .addp { display: flex; gap: 8px; }
-  .addp input { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border-radius: 9px; border: 1px solid #3a4454; background: #11141a; color: #e6e9ef; }
+  .addp input, .addp textarea { flex: 1; min-width: 0; font: inherit; padding: 9px 12px; border-radius: 9px; border: 1px solid #3a4454; background: #11141a; color: #e6e9ef; }
+  .addp textarea { resize: vertical; min-height: 40px; line-height: 1.35; }
+  .addp { align-items: flex-start; }
+  .chip .cnt { font-size: 11px; color: #8b93a1; background: #1c222c; border-radius: 10px; padding: 0 6px; }
+  .chip.loose { border-color: #6a5a1e; }
+  .chip.loose .cnt { color: #ffb648; }
+  .hint { font-size: 12px; margin: 0 0 12px; }
+  .flash { font-size: 13px; color: #5fd196; margin: -4px 0 12px; }
 
   .item { padding: 12px 14px; border-bottom: 1px solid #20262f; }
   .item.with-cover { display: flex; gap: 12px; }

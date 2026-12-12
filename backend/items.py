@@ -3,6 +3,7 @@ and compute per-item status, auto-sync rule matches, and dedupe/upgrade flags.""
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 from datetime import datetime
 from dataclasses import dataclass, field
@@ -20,6 +21,35 @@ def match_pattern(name: str, pattern: str) -> bool:
     if any(c in pat for c in "*?["):
         return fnmatch.fnmatch(name_l, pat)
     return pat in name_l  # bare word = substring (e.g. "star" -> Star Trek, Stargate)
+
+
+def parse_pattern_list(text: str) -> List[str]:
+    """Patterns pasted in bulk: one per line, or comma-separated on a single line
+    (names can contain commas, e.g. "Love, Death & Robots", so put those one per line).
+    A JSON list, or {"patterns": [...]}, as exported by other tools, works too."""
+    text = (text or "").strip()
+    raw: List[str] = []
+    if text[:1] in "[{":
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict):
+                data = data.get("patterns", [])
+            for x in data if isinstance(data, list) else []:
+                if isinstance(x, dict):
+                    x = x.get("pattern") or x.get("value") or x.get("name") or ""
+                if isinstance(x, str):
+                    raw.append(x)
+        except ValueError:
+            raw = []
+    if not raw:
+        raw = text.splitlines() if "\n" in text else text.split(",")
+    out, seen = [], set()
+    for x in raw:
+        x = x.strip().strip("\"'").strip()
+        if x and x.lower() not in seen:
+            seen.add(x.lower())
+            out.append(x)
+    return out
 
 
 def matches_any(name: str, patterns: List[str]) -> bool:
