@@ -196,7 +196,8 @@ Range requests.
 ### Other settings
 
 - **profiles:** each maps a seedbox `remote_path` (plus optional `extra_paths`) to a
-  `local_path` under `/data`, with its own `auto_sync`. A profile's kind (movie / TV /
+  `local_path` under `/data`. What auto-syncs is set in the UI (★ pins and patterns on
+  the Auto-sync page), not here. A profile's kind (movie / TV /
   generic) is inferred from its name or set with `kind:`.
 - **Speed vs politeness:** total connections = `parallel_files × segments_per_file`.
   Keep that within what your seedbox allows.

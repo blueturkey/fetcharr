@@ -42,15 +42,12 @@ profiles:
     # extra_paths:                      # more seedbox folders merged into this list
     #   - /home/myuser/downloads/tmp/*  # "/*" drops one level: tmp/<group>/<Movie>/ → <Movie>/
     local_path: /data/Movies
-    auto_sync: false
   - name: TV
     remote_path: /home/myuser/downloads/tv
     local_path: /data/TV
-    auto_sync: true
   - name: Files
     remote_path: /home/myuser/downloads/files
     local_path: /data/Files
-    auto_sync: false
 
 app:
   host: 0.0.0.0

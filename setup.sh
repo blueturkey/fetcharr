@@ -125,13 +125,12 @@ PLEX_TOKEN=""
   echo "  interval_seconds: 3600"
   echo "  stable_seconds: 120"
   echo "profiles:"
-  for p in "Movies|$MOVIES|false" "TV|$TV|true" "Files|$FILES|false"; do
-    IFS='|' read -r name path auto <<< "$p"
+  for p in "Movies|$MOVIES" "TV|$TV" "Files|$FILES"; do
+    IFS='|' read -r name path <<< "$p"
     [ -n "$path" ] || continue
     echo "  - name: $name"
     echo "    remote_path: $(yq "$path")"
     echo "    local_path: /data/$name"
-    echo "    auto_sync: $auto"
   done
   echo "app:"
   echo "  host: 0.0.0.0"

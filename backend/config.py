@@ -54,7 +54,8 @@ class Profile(BaseModel):
     # "/*" drops one grouping level: tmp/* lists tmp/<any>/<Movie>/ as <Movie>/.
     extra_paths: List[str] = []
     local_path: str
-    auto_sync: bool = False
+    # Auto-sync is driven by the UI (★ pins and patterns); an old `auto_sync:`
+    # key in config.yml was never used and is ignored.
     kind: str = "auto"  # auto | movie | tv | generic (auto = infer from name)
 
     def kind_resolved(self) -> str:
