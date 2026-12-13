@@ -13,6 +13,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 
 from . import metadata, netstats
 from .config import Config, load_config
@@ -66,6 +67,39 @@ def _human(n: float) -> str:
 
 
 templates.env.filters["human"] = _human
+
+SPEED_COOKIE = "fetcharr-speed"   # "mbps" = megabits per second; anything else = MB/s
+
+
+def _speed_unit(request: Optional[Request]) -> str:
+    return "mbps" if request is not None and request.cookies.get(SPEED_COOKIE) == "mbps" else "MBps"
+
+
+def _speed_parts(bps: Optional[float], unit: str):
+    """(number, unit) for a transfer rate. MB/s uses the same binary units as file sizes;
+    Mbps is decimal megabits, as ISPs and speed tests quote it."""
+    if bps is None:
+        return "–", ""
+    if unit == "mbps":
+        mbit = bps * 8 / 1e6
+        if mbit >= 1000:
+            return f"{mbit / 1000:.2f}", " Gbps"
+        return (f"{mbit:.1f}" if mbit < 10 else f"{mbit:.0f}"), " Mbps"
+    num, u = _human(bps).split(" ")
+    return num, f" {u}/s"
+
+
+def _speed(bps: Optional[float], unit: str, small: bool = False) -> Markup:
+    """Rendered rate for templates; small=True puts the unit in <small> (stat tiles)."""
+    num, u = _speed_parts(bps, unit)
+    if not u:
+        return Markup(escape(num))
+    if small:
+        return Markup(f"{escape(num)}<small>{escape(u)}</small>")
+    return Markup(escape(num + u))
+
+
+templates.env.globals["speed"] = _speed
 
 
 def _mins(secs: float) -> str:
@@ -363,7 +397,7 @@ def _dur(secs: float) -> str:
     return f"{secs // 3600}h {secs % 3600 // 60:02d}m"
 
 
-def _status() -> dict:
+def _status(request: Optional[Request] = None) -> dict:
     """Compact live status for the header badge on every page."""
     counts = state.status_counts()
     active = counts.get("downloading", {}).get("n", 0)
@@ -385,7 +419,7 @@ def _status() -> dict:
     else:
         level, label = "ok", "connected · idle"
     return {"level": level, "label": label, "active": active, "queued": queued, "paused": paused,
-            "rate_h": _human(engine.rate_bps), "rtt": sb["rtt_ms"],
+            "rate_bps": engine.rate_bps, "unit": _speed_unit(request), "rtt": sb["rtt_ms"],
             "left_h": _human(sum(c["bytes"] for c in counts.values()))}
 
 
@@ -453,7 +487,7 @@ def _net_ctx(request: Request) -> dict:
     busy = [a for _, a, _ in day_rates if a > 1024 * 1024]  # minutes actually transferring
     left = sum(a["size"] for a in active)
     recent = [dict(t, size_h=_human(t["size"]), when=_ago(t["ts"]),
-                   speed_h=_human(t["size"] / t["seconds"]) if t["seconds"] > 0 else "–")
+                   bps=t["size"] / t["seconds"] if t["seconds"] > 0 else None)
               for t in week[:8]]
     try:
         du = shutil.disk_usage("/data")
@@ -464,7 +498,8 @@ def _net_ctx(request: Request) -> dict:
     return {
         "request": request, "profiles": cfg.profiles,
         "protocol": _protocol_label(),
-        "rate_h": _human(engine.rate_bps),
+        "speed_unit": _speed_unit(request),
+        "rate_bps": engine.rate_bps,
         "conns": conns, "rtt": rtt, "rtt_probed": probed,
         "active": active, "host": cfg.seedbox.host,
         "n_down": sum(1 for a in active if a["status"] == "downloading"),
@@ -473,8 +508,8 @@ def _net_ctx(request: Request) -> dict:
         "left_h": _human(left),
         "eta": _dur(left / engine.rate_bps) if left and engine.rate_bps > 256 * 1024 else "",
         "today": _sum(midnight), "week": _sum(now - 7 * 86400),
-        "avg_active_h": _human(sum(busy) / len(busy)) if busy else "–",
-        "peak24_h": _human(max((pk for _, _, pk in day_rates), default=engine.peak_bps)),
+        "avg_active_bps": sum(busy) / len(busy) if busy else None,
+        "peak24_bps": max((pk for _, _, pk in day_rates), default=engine.peak_bps),
         "recent": recent, "disk": disk,
         "seedbox": engine.seedbox, "last_scan": _ago(engine.last_scan),
         "parallel": cfg.transfer.parallel_files,

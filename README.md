@@ -43,7 +43,8 @@ categories (Movies, TV, Files, …) instead of one per category.
   titles appear within seconds even when Plex reads the library over the network.
 - **Live status:** a header badge on every page (throughput, active / queued, seedbox
   reachability), and a Network page with a throughput graph (15 min to 7 days),
-  queue ETA, daily totals, disk space, latency and retransmits.
+  queue ETA, daily totals, disk space, latency and retransmits. Speeds show in MB/s by
+  default; a toggle on the Network page switches every speed to Mbps (saved per browser).
 
 ## Quick start
 
@@ -199,6 +200,13 @@ Range requests.
   `local_path` under `/data`. What auto-syncs is set in the UI (★ pins and patterns on
   the Auto-sync page), not here. A profile's kind (movie / TV /
   generic) is inferred from its name or set with `kind:`.
+- **Scan interval:** `scanner.interval_seconds` (default 3600) is the gap between the
+  end of one scan and the start of the next, so a slow scan never overlaps the next one,
+  and a **Rescan** resets the clock. Only one scan runs at a time (pressing Rescan during
+  a scan does nothing). A scan is one remote `find` and usually takes seconds, so a
+  short interval such as 300 is fine; it just lists the seedbox over SSH more often.
+  Downloads run separately and aren't paused by a scan. If a scan runs for more than
+  10 minutes, the header turns red ("scan stuck") so a hung SSH connection is easy to spot.
 - **Speed vs politeness:** total connections = `parallel_files × segments_per_file`.
   Keep that within what your seedbox allows.
 - **Ownership:** downloaded files are chowned to `app.write_uid` / `write_gid` so Plex

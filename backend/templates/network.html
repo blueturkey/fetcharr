@@ -29,9 +29,14 @@
     <div class="graph-card">
       <div class="graph-head">
         <div><div class="k">Throughput · while transferring</div><div class="now" id="g-now">–</div></div>
-        <div class="ranges" id="ranges">
-          <button data-r="15m" class="on">15m</button><button data-r="1h">1h</button>
-          <button data-r="24h">24h</button><button data-r="7d">7d</button>
+        <div class="graph-ctl">
+          <div class="ranges" id="ranges">
+            <button data-r="15m" class="on">15m</button><button data-r="1h">1h</button>
+            <button data-r="24h">24h</button><button data-r="7d">7d</button>
+          </div>
+          <div class="ranges" id="units" title="Show speeds in megabytes or megabits per second">
+            <button data-u="MBps"{% if speed_unit != 'mbps' %} class="on"{% endif %}>MB/s</button><button data-u="mbps"{% if speed_unit == 'mbps' %} class="on"{% endif %}>Mbps</button>
+          </div>
         </div>
       </div>
       <svg id="graph" preserveAspectRatio="none"></svg>
@@ -47,16 +52,28 @@
     var NS = 'http://www.w3.org/2000/svg';
     try { range = localStorage.getItem('fetcharr-range') || '15m'; } catch (e) {}
 
+    var UNIT = {{ speed_unit | tojson }}, PER = UNIT === 'mbps' ? 125000 : 1048576;  // bytes per axis unit
     function human(b) {
       var u = ['B', 'KB', 'MB', 'GB']; var i = 0;
       while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
       return (i ? b.toFixed(b < 10 ? 1 : 0) : Math.round(b)) + ' ' + u[i];
     }
-    function axis(v) {               // round ticks: step of 1/2/5 × 10^n MB, 3–5 lines
-      var mb = Math.max(v / 1048576, 1) / 4, p = Math.pow(10, Math.floor(Math.log10(mb)));
+    function rate(b) {               // same format as the server's speed()
+      if (UNIT !== 'mbps') return human(b) + '/s';
+      var m = b * 8 / 1e6;
+      return m >= 1000 ? (m / 1000).toFixed(2) + ' Gbps' : (m < 10 ? m.toFixed(1) : Math.round(m)) + ' Mbps';
+    }
+    function ylabel(v) {
+      if (UNIT !== 'mbps') return human(v).replace(' ', '');
+      var m = v / PER;
+      return m >= 1000 ? +(m / 1000).toFixed(2) + 'Gb' : (m < 10 ? +m.toFixed(1) : Math.round(m)) + 'Mb';
+    }
+    function axis(v) {               // round ticks: step of 1/2/5 × 10^n units (MB or Mbit), 3–5 lines
+      var u = Math.max(v / PER, UNIT === 'mbps' ? 10 : 1);   // idle floor: 1 MB/s ≈ 10 Mbps
+      var mb = u / 4, p = Math.pow(10, Math.floor(Math.log10(mb)));
       var step = [1, 2, 5, 10].find(function (k) { return k * p >= mb; }) * p;
-      var n = Math.max(1, Math.ceil(Math.max(v / 1048576, 1) / step));
-      return { max: n * step * 1048576, n: n };
+      var n = Math.max(1, Math.ceil(u / step));
+      return { max: n * step * PER, n: n };
     }
     function tlabel(t) {
       var d = new Date(t * 1000);
@@ -83,7 +100,7 @@
       for (var i = 0; i <= ax.n; i++) {        // grid + y labels
         var v = vmax * i / ax.n, yy = y(v);
         el('line', { x1: L, x2: W - R, y1: yy, y2: yy, 'class': 'grid' });
-        el('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end' }, i ? human(v).replace(' ', '') : '0');
+        el('text', { x: L - 6, y: yy + 4, 'text-anchor': 'end' }, i ? ylabel(v) : '0');
       }
       for (var j = 0; j <= 4; j++) {           // x labels
         var tt = t0 + (t1 - t0) * j / 4;
@@ -119,7 +136,7 @@
       var old = svg.querySelector('.cursor'); if (old) old.remove();
       el('line', { x1: sc.x(best[0]), x2: sc.x(best[0]), y1: sc.T, y2: sc.H - sc.B, 'class': 'cursor' });
       var when = new Date(best[0] * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit', second: range === '15m' || range === '1h' ? '2-digit' : undefined });
-      tip.textContent = when + ' · ' + human(best[1]) + '/s' + ((range === '24h' || range === '7d') ? ' avg · peak ' + human(best[2]) + '/s' : '');
+      tip.textContent = when + ' · ' + rate(best[1]) + ((range === '24h' || range === '7d') ? ' avg · peak ' + rate(best[2]) : '');
     }
     svg.addEventListener('mousemove', hover);
     svg.addEventListener('touchmove', hover, { passive: true });
@@ -133,7 +150,7 @@
         var act = d.points.filter(function (p) { return p[1] > 1048576; });
         var avg = act.length ? act.reduce(function (a, p) { return a + p[1]; }, 0) / act.length : 0;
         var peak = d.points.reduce(function (m, p) { return Math.max(m, p[2]); }, 0);
-        nowEl.innerHTML = d.points.length ? 'avg ' + human(avg) + '/s <small class="muted" style="font-size:12px; font-weight:500">· peak ' + human(peak) + '/s</small>' : '–';
+        nowEl.innerHTML = d.points.length ? 'avg ' + rate(avg) + ' <small class="muted" style="font-size:12px; font-weight:500">· peak ' + rate(peak) + '</small>' : '–';
       }).catch(function () {});
     }
     function schedule() {
@@ -148,6 +165,18 @@
         try { localStorage.setItem('fetcharr-range', range); } catch (e) {}
         document.querySelectorAll('#ranges button').forEach(function (o) { o.classList.toggle('on', o === b); });
         tip.innerHTML = '&nbsp;'; schedule();
+      });
+    });
+    document.querySelectorAll('#units button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        UNIT = b.dataset.u; PER = UNIT === 'mbps' ? 125000 : 1048576;
+        document.cookie = 'fetcharr-speed=' + UNIT + '; path=/; max-age=31536000; samesite=lax';
+        document.querySelectorAll('#units button').forEach(function (o) { o.classList.toggle('on', o === b); });
+        tip.innerHTML = '&nbsp;'; load();
+        // re-render the server-side speeds now instead of waiting for the next poll
+        ['#netstats', '#status'].forEach(function (sel) {
+          var e = document.querySelector(sel); if (e) htmx.trigger(e, 'refresh');
+        });
       });
     });
     window.addEventListener('resize', draw);

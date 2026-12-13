@@ -1,9 +1,9 @@
-<div id="netstats" hx-get="/partial/netstats" hx-trigger="every 2s" hx-swap="outerHTML">
+<div id="netstats" hx-get="/partial/netstats" hx-trigger="every 2s, refresh" hx-swap="outerHTML">
   <div class="sec">Now</div>
   <div class="stats">
     <div class="stat {{ 'hot' if n_down }}">
       <div class="k">Throughput</div>
-      <div class="v">{{ rate_h }}<small>/s</small></div>
+      <div class="v">{{ speed(rate_bps, speed_unit, small=True) }}</div>
     </div>
     <div class="stat">
       <div class="k">Connections</div>
@@ -40,8 +40,8 @@
   <div class="stats">
     <div class="stat"><div class="k">Today</div><div class="v">{{ today.bytes_h }}<small> · {{ today.n }} file{{ 's' if today.n != 1 }}{% if today.failed %} · {{ today.failed }} failed{% endif %}</small></div></div>
     <div class="stat"><div class="k">Last 7 days</div><div class="v">{{ week.bytes_h }}<small> · {{ week.n }} file{{ 's' if week.n != 1 }}</small></div></div>
-    <div class="stat"><div class="k">Avg while active <small>24h</small></div><div class="v">{{ avg_active_h }}<small>/s</small></div></div>
-    <div class="stat"><div class="k">Peak <small>24h</small></div><div class="v">{{ peak24_h }}<small>/s</small></div></div>
+    <div class="stat"><div class="k">Avg while active <small>24h</small></div><div class="v">{{ speed(avg_active_bps, speed_unit, small=True) }}</div></div>
+    <div class="stat"><div class="k">Peak <small>24h</small></div><div class="v">{{ speed(peak24_bps, speed_unit, small=True) }}</div></div>
   </div>
 
   <div class="sec">Seedbox &amp; storage</div>
@@ -104,7 +104,7 @@
     <div class="row2">
       <span class="pill {{ 's-local' if t.ok else 's-failed' }}">{{ 'done' if t.ok else 'failed' }}</span>
       <span>{{ t.size_h }}</span>
-      {% if t.ok %}<span>avg {{ t.speed_h }}/s</span>{% endif %}
+      {% if t.ok %}<span>avg {{ speed(t.bps, speed_unit) }}</span>{% endif %}
       <span>{{ t.when }}</span>
     </div>
   </div>
