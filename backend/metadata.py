@@ -48,11 +48,18 @@ def guess_title(name: str) -> Tuple[str, Optional[int]]:
     m = _RE_CUT.search(s)
     if m:
         cut = m.start()
-    ys = [y for y in _RE_YEAR.finditer(s) if y.start() > 0]  # "2012 (2009)": a title can be a year
+    # A title can contain year-like numbers ("2012 (2009)", "Blade Runner 2049 (2017)",
+    # "Wonder Woman 1984"), so: never the very start, never a future year, a bracketed
+    # year wins, otherwise the LAST one before the release tags (2160p, BluRay, S01E02...).
+    late = time.localtime().tm_year + 2
+    ys = [y for y in _RE_YEAR.finditer(s) if y.start() > 0 and int(y.group(1)) <= late]
+    before = [y for y in ys if y.start() < cut]
+    bracketed = [y for y in before if s[y.start() - 1] in "(["]
+    pick = (bracketed or before or ys or [None])[-1 if (bracketed or before) else 0]
     year = None
-    if ys:
-        year = int(ys[0].group(1))
-        cut = min(cut, ys[0].start())
+    if pick:
+        year = int(pick.group(1))
+        cut = min(cut, pick.start())
     title = s[:cut]
     title = re.sub(r"\((?:[A-Z]{2}|US|UK)\)", "", title)          # "Heartland (CA)"
     title = re.sub(r"\b(unrated|extended|remastered|director'?s cut|theatrical|imax)\b.*$", "",
