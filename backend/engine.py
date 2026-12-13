@@ -59,6 +59,7 @@ class Engine:
             self.q.put(fid)
         if requeue:
             print(f"[restore] re-queued {len(requeue)} download(s) to continue", flush=True)
+        self._rekey_history()
         self._backfill_history()
         for _ in range(max(1, self.cfg.transfer.parallel_files)):
             threading.Thread(target=self._worker, daemon=True).start()
@@ -145,6 +146,21 @@ class Engine:
         res, src, rank = media.parse_quality(f["rel_path"])
         self.state.add_history(key, f["profile"], f["rel_path"], res, src, rank,
                                f["size"], f.get("local_path"))
+
+    HISTORY_KEY_VERSION = "2"   # 2: a number in a movie title is no longer taken as its year
+
+    def _rekey_history(self) -> None:
+        """One-off: bring stored dedupe keys in line with the current media.compute_key."""
+        if self.state.get_meta("history_key_version") == self.HISTORY_KEY_VERSION:
+            return
+        kinds = {p.name: p.kind_resolved() for p in self.cfg.profiles}
+        def key_for(profile: str, name: str):
+            kind = kinds.get(profile)
+            return media.compute_key(kind, name.split("/", 1)[0], name) if kind else None
+        n = self.state.rekey_history(key_for)
+        self.state.set_meta("history_key_version", self.HISTORY_KEY_VERSION)
+        if n:
+            print(f"[history] re-keyed {n} entr{'y' if n == 1 else 'ies'} (title/year parsing)", flush=True)
 
     def _backfill_history(self) -> None:
         """Seed history from files already downloaded (e.g. before this feature)."""

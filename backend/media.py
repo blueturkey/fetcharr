@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from typing import Optional, Tuple
 
 _RES_WEIGHT = {"2160p": 4, "1440p": 3, "1080p": 2, "720p": 1, "480p": 0}
 _SRC_WEIGHT = {"remux": 5, "bluray": 4, "webdl": 3, "webrip": 2, "hdtv": 1, "dvdrip": 1, "dvd": 1}
 
 _RE_EP = re.compile(r"[Ss](\d{1,2})[._ -]?[Ee](\d{1,3})")
-_RE_YEAR = re.compile(r"(?:19|20)\d{2}")
+_RE_YEAR = re.compile(r"(?<![0-9])((?:19|20)\d{2})(?![0-9xp])")   # not 1920x1080 / 2160p
 _RE_RES = re.compile(r"(2160p|1440p|1080p|720p|480p)", re.I)
 _RE_SRC = re.compile(r"(remux|blu-?ray|web-?dl|webrip|hdtv|dvd-?rip|dvd)", re.I)
 
@@ -46,16 +47,32 @@ def parse_quality(name: str) -> Tuple[Optional[str], Optional[str], int]:
     return res, src, rank
 
 
+def pick_year(s: str, cut: int):
+    """The release-year match in a name, or None. A title can contain year-like numbers
+    ("2012 (2009)", "Blade Runner 2049 (2017)", "Wonder Woman 1984"), so: never at the
+    very start, never a future year, a bracketed year wins, otherwise the LAST one before
+    `cut` (where the release tags such as 2160p / BluRay begin), else the first after it."""
+    late = time.localtime().tm_year + 2
+    ys = [y for y in _RE_YEAR.finditer(s) if y.start() > 0 and int(y.group(1)) <= late]
+    before = [y for y in ys if y.start() < cut]
+    bracketed = [y for y in before if s[y.start() - 1] in "(["]
+    if bracketed or before:
+        return (bracketed or before)[-1]
+    return ys[0] if ys else None
+
+
 def _title_year(name: str) -> Tuple[str, Optional[int]]:
     base = name.rsplit("/", 1)[-1]
-    # cut the title at the first quality/source/year marker
+    # the title ends at the first quality/source marker or at the release year
     cut = len(base)
-    for rx in (_RE_RES, _RE_SRC, _RE_YEAR):
+    for rx in (_RE_RES, _RE_SRC):
         m = rx.search(base)
         if m:
             cut = min(cut, m.start())
-    ym = _RE_YEAR.search(base)
-    year = int(ym.group(0)) if ym else None
+    ym = pick_year(base, cut)
+    year = int(ym.group(1)) if ym else None
+    if ym:
+        cut = min(cut, ym.start())
     title = normalise_title(base[:cut])
     return title, year
 

@@ -274,6 +274,24 @@ class State:
              local_path, time.time()),
         )
 
+    def rekey_history(self, key_for) -> int:
+        """Recompute every history row's media_key with key_for(profile, name) (None = keep).
+        A row whose new key+size already exists is a duplicate and is dropped."""
+        changed = 0
+        with self._lock:
+            rows = self._conn.execute("SELECT id, profile, name, media_key FROM history").fetchall()
+            for r in rows:
+                new = key_for(r["profile"], r["name"] or "")
+                if not new or new == r["media_key"]:
+                    continue
+                try:
+                    self._conn.execute("UPDATE history SET media_key=? WHERE id=?", (new, r["id"]))
+                except sqlite3.IntegrityError:
+                    self._conn.execute("DELETE FROM history WHERE id=?", (r["id"],))
+                changed += 1
+            self._conn.commit()
+        return changed
+
     def history_for(self, media_key: str) -> Optional[Dict[str, Any]]:
         row = self._conn.execute(
             "SELECT COUNT(*) n, MAX(quality_rank) max_rank, MIN(size) min_size "

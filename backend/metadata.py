@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional, Tuple
 
+from .media import pick_year
 from .state import State
 
 API = "https://www.omdbapi.com/"
@@ -25,7 +26,6 @@ REFRESH_RATINGS = 30 * 86400     # ratings drift slowly; refresh monthly
 CALLS_PER_RUN = 500              # stay well inside the 1000/day free quota
 NO_MATCH = "-"                   # imdb_id of a title set to "no cover" by hand: never looked up
 
-_RE_YEAR = re.compile(r"\b((?:19|20)\d{2})\b")
 _RE_CUT = re.compile(r"\b(2160p|1080p|720p|480p|bluray|blu-ray|web-?dl|webrip|hdtv|remux|"
                      r"x26[45]|h\.?26[45]|s\d{1,2}e\d{1,3}|s\d{1,2})\b", re.I)
 _VIDEO_EXT = re.compile(r"\.(mkv|mp4|avi|m4v|ts|mov|wmv)$", re.I)
@@ -48,14 +48,7 @@ def guess_title(name: str) -> Tuple[str, Optional[int]]:
     m = _RE_CUT.search(s)
     if m:
         cut = m.start()
-    # A title can contain year-like numbers ("2012 (2009)", "Blade Runner 2049 (2017)",
-    # "Wonder Woman 1984"), so: never the very start, never a future year, a bracketed
-    # year wins, otherwise the LAST one before the release tags (2160p, BluRay, S01E02...).
-    late = time.localtime().tm_year + 2
-    ys = [y for y in _RE_YEAR.finditer(s) if y.start() > 0 and int(y.group(1)) <= late]
-    before = [y for y in ys if y.start() < cut]
-    bracketed = [y for y in before if s[y.start() - 1] in "(["]
-    pick = (bracketed or before or ys or [None])[-1 if (bracketed or before) else 0]
+    pick = pick_year(s, cut)   # shared with the dedupe key, so both agree on the year
     year = None
     if pick:
         year = int(pick.group(1))
